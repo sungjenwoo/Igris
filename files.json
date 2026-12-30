@@ -23,6 +23,6 @@
  "igris/web.py": "64dccf2975d5bee9a49add7868213054d06d8c29c7adc2871699a6cff0ef9e8e",
  "igris/window.py": "951ff8abf9f5ad087ff09f343796ec2a3ad86b25c54031506e6573fb84ed4666",
  "start.py": "e303bc0e64f2264f494a9d6549e647ed11c3a5d6c6f15ea8bfd39762c180339a",
- "tests/live.py": "5860df0b441011b5bc82624b0da3b8d9780bbdef123e66d32bf4c862ccb8d27a",
+ "tests/live.py": "346de646d4b24c8aab66923d00ba6e9f35e634553f18e11b57e912ef67fcdf86",
  "tests/test_igris.py": "57683ccc7bda03a9121e4aeb8b4ac12839d71cffa02617396a45757cfdc8cb6b"
 }

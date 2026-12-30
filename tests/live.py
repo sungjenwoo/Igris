@@ -32,7 +32,7 @@ last("I am awake")
 call("say", {"text": "Remember that the back door lock is broken"})
 last("I will remember that")
 print(call("add_order", {"text": "Lock the main gate", "time": "22:00", "repeat": "daily"})["text"])
-for c in (call("check_self"), call("state"))[1]["health"]:
+for c in (call("check_self", {}), call("state"))[1]["health"]:
     print("ok " if c["ok"] else "-- ", c["name"], "|", c["text"])
     assert c["ok"] or c["id"] in ("brain", "backup", "net"), c
 if sys.platform == "win32":
