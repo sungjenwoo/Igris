@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Igris</title><link rel="icon" href="/igris.svg"><link rel="stylesheet" href="/app.css"></head>
+<body data-mood="resting">
+<aside>
+  <div id="helm" aria-hidden="true"></div>
+  <div class="who"><h1>Igris</h1><p id="mood" role="status">Looking for Igris</p></div>
+  <button id="wake" class="main">Arise</button>
+</aside>
+<main>
+  <nav aria-label="Pages">
+    <button data-page="talk">Talk</button><button data-page="memory">Memory</button><button data-page="orders">Orders</button>
+    <button data-page="rules">Rules</button><button data-page="health">Repair</button><button data-page="brain">Brain</button><button data-page="more">Settings</button>
+  </nav>
+
+  <section id="talk">
+    <div id="log" role="log" aria-live="polite"></div>
+    <div id="ask" hidden><p></p><div><button class="main" id="yes">Yes</button><button id="no">No</button></div></div>
+    <form id="say"><input id="words" autocomplete="off" maxlength="4000" aria-label="Talk to Igris"><button class="main">Send</button></form>
+  </section>
+
+  <section id="memory" hidden>
+    <h2>What Igris remembers</h2><p>It stays on this laptop. The facts he needs for an answer are sent to his brain.</p>
+    <form id="addfact" class="row"><input id="fact" maxlength="500" placeholder="The back door lock is broken" aria-label="New fact"><select id="about" aria-label="What it is about"><option value="place">Place</option><option value="person">Person</option><option value="thing">Thing</option><option value="habit">Habit</option><option value="other">Other</option></select><button class="main">Remember</button></form>
+    <p class="err" id="facterr"></p><ul id="facts"></ul>
+  </section>
+
+  <section id="orders" hidden>
+    <h2>Your orders</h2><p>With a time, Igris reminds you, also while he rests. The laptop must be on. Without a time, he keeps the order in mind.</p>
+    <form id="addorder" class="row"><input id="order" maxlength="500" placeholder="Lock the main gate" aria-label="New order"><input id="time" type="time" aria-label="Time, if you want a reminder"><select id="repeat" aria-label="How often"><option value="daily">Every day</option><option value="once">Once</option></select><button class="main">Give order</button></form>
+    <p class="err" id="ordererr"></p><ul id="orderlist"></ul>
+  </section>
+
+  <section id="rules" hidden><h2>Rules he cannot break</h2><p>They are written in his code. His brain cannot change them.</p><ol id="rulelist"></ol></section>
+
+  <section id="health" hidden>
+    <h2>Check and repair</h2><p>Igris looks at every part of himself and mends what he can.</p>
+    <div class="row"><button class="main" id="check">Check yourself</button><button id="repair">Repair yourself</button><button id="update">Look for an update</button></div>
+    <p id="healthsay" role="status"></p><ul id="healthlist"></ul><p id="version"></p>
+  </section>
+
+  <section id="brain" hidden>
+    <h2>His brain</h2><p>Add at least one free key. Igris uses them from top to bottom and moves to the next when one is busy. What you write to him goes to that company, and Google may use free messages to improve its products. Passwords, PINs and card numbers are hidden first.</p>
+    <div id="brains"></div>
+  </section>
+
+  <section id="more" hidden>
+    <h2>Settings</h2>
+    <form id="meform" class="row"><label for="me">Igris calls you</label><input id="me" maxlength="40"><button class="main">Save</button></form>
+    <label class="tick" id="autorow"><input type="checkbox" id="auto"> Start Igris quietly when Windows starts</label>
+    <p>When you close this window, Igris keeps running so your reminders still work. The icon on your desktop opens the window again.</p>
+    <button id="quit">Switch Igris off</button>
+    <p class="err" id="moreerr"></p>
+  </section>
+</main>
+<div id="gone" hidden><p>Igris is not running. Open him with his icon on your desktop.</p></div>
+<script src="/app.js"></script>
+</body></html>

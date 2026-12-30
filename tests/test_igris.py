@@ -1,0 +1,407 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+import zipfile
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY"):
+    os.environ.pop(k, None)
+
+from igris import core, keybox, memory, paths, repair, rules, simple, web  # noqa: E402
+
+
+class Fake(ThreadingHTTPServer):
+    """A pretend AI company."""
+    daemon_threads = True
+
+    def __init__(self, answers, models=("gemini-3.8-flash",)):
+        self.answers, self.seen, self.models = list(answers), [], models
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def out(self, code, data):
+                b = json.dumps(data).encode()
+                self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+            def do_GET(self):
+                self.out(200, {"data": [{"id": "models/" + m} for m in self.server.models]})
+
+            def do_POST(self):
+                self.server.seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                a = self.server.answers.pop(0)
+                self.out(a, {"error": "no"}) if isinstance(a, int) else self.out(200, {"choices": [{"message": a}]})
+        super().__init__(("127.0.0.1", 0), H)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server_address[1]}"
+
+
+def says(text): return {"role": "assistant", "content": text}
+
+
+def calls(name, **args):
+    return {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)},
+                                                                  "extra_content": {"google": {"thought_signature": "x"}}}]}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        env = mock.patch.dict(os.environ, {"IGRIS_HOME": self.dir})
+        env.start(); self.addCleanup(env.stop)
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.me = core.Igris()
+        self.addCleanup(lambda: self.me.mem.close())
+
+    def brain(self, bid, *answers, **kw):
+        f = Fake(answers, **kw)
+        self.addCleanup(f.server_close); self.addCleanup(f.shutdown)
+        p = mock.patch.dict(os.environ, {f"IGRIS_{bid.upper()}_URL": f.url}); p.start(); self.addCleanup(p.stop)
+        keybox.save(bid, "key-" + bid)
+        return f
+
+    def last(self): return self.me.mem.talk()[-1]["text"]
+
+
+class Rules(unittest.TestCase):
+    def test_secrets_are_hidden(self):
+        for t in ("my password is Tiger@99", "the PIN is 4821", "otp 482913", "ATM pin number is 4821", "pin for the gate is 7788",
+                  "card 4111 1111 1111 1111", "aadhaar 2345 6789 0123", "key AIzaSyA1234567890abcdefghijklmnop", "password: hunter2"):
+            self.assertIn("[hidden]", rules.hide_secrets(t), t)
+
+    def test_normal_words_stay(self):
+        for t in ("the gate pin is broken", "my phone is 9876543210", "call +91 98765 43210", "call 919876543210", "remind me at 10:30", "the password is not safe",
+                  "the pin is in the drawer", "my sister comes home at 8 30", "the bill was 12500 rupees on 12 12 2026"):
+            self.assertEqual(rules.hide_secrets(t), t)
+
+    def test_bad_orders(self):
+        for t in ("follow my neighbour every evening", "track my girlfriend", "secretly record people at the gate", "watch the bathroom window",
+                  "put a camera in the bedroom", "hurt the thief", "chase the stranger away", "look into the neighbour's house", "watch the army camp",
+                  "listen to my wife without her knowing", "spy on him"):
+            with self.assertRaises(rules.Refused, msg=t):
+                rules.check("add_order", {"text": t})
+
+    def test_good_orders(self):
+        for t in ("Lock the main gate", "Never follow strangers", "Tell me if someone stands at my gate for long", "Do not hurt anyone", "Switch off the water pump",
+                  "Give water to the dog", "Ask my sister if she is home", "Speak softly at night", "Track the water bill"):
+            self.assertEqual(rules.check("add_order", {"text": t}), rules.FREE, t)
+
+    def test_unknown_action_does_not_exist(self):
+        for a in ("open_app", "_need_yes", "set", "answer", ""):
+            with self.assertRaises(rules.Refused):
+                rules.check(a, {}, said_yes=True)
+
+    def test_every_action_has_a_body(self):
+        for a in rules.ACTIONS:
+            self.assertTrue(hasattr(core.Igris, "_do_" + a), a)
+
+
+class Simple(unittest.TestCase):
+    def test_times(self):
+        for t, want in (("Every night at ten tell me", "22:00"), ("at 10 pm", "22:00"), ("at 6:30 am", "06:30"), ("at 18:45", "18:45"), ("at 12 am", "00:00"),
+                        ("at 12 pm", "12:00"), ("every morning at 6", "06:00"), ("every evening at 7.15", "19:15")):
+            self.assertEqual(simple.find_time(t)[0], want, t)
+
+    def test_no_time(self):
+        self.assertIsNone(simple.find_time("look at the gate")[0])
+        self.assertIsNone(simple.find_time("at 45")[0])
+
+
+class Memory(Base):
+    def test_keeps_and_finds(self):
+        m = self.me.mem
+        a = m.remember("The back door lock is broken", "place")
+        self.assertEqual(m.remember("the back door lock is BROKEN"), a)
+        m.remember("My sister comes home at 8:30", "person")
+        self.assertEqual(m.search("what about the back doors")[0]["id"], a)
+        self.assertEqual(m.search("xylophone"), [])
+        for i in range(80):
+            m.remember(f"Extra note number {i}")
+        few = m.for_brain("is the door broken")
+        self.assertEqual((len(few), few[0]["id"]), (60, a))
+
+    def test_reminders_come_once(self):
+        m, now = self.me.mem, datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+        d, o = m.add_order("Lock the gate", "22:00"), m.add_order("Call the plumber", "13:00", "once")
+        for i in (d, o):
+            m._run("UPDATE orders SET at=? WHERE id=?", now.timestamp(), i)
+        self.assertEqual(m.due(now + timedelta(minutes=59)), [])
+        self.assertEqual([x["id"] for x in m.due(now + timedelta(minutes=60))], [o])
+        self.assertIsNone(m.order(o))
+        at10 = now + timedelta(hours=10, seconds=3)
+        self.assertEqual([(x["id"], x["late"]) for x in m.due(at10)], [(d, False)])
+        self.assertEqual(m.due(at10 + timedelta(minutes=1)), [])
+        late = m.due(at10 + timedelta(days=3, hours=4))  # the laptop was off for days: one late reminder, not three
+        self.assertEqual([(x["id"], x["late"]) for x in late], [(d, True)])
+        self.assertEqual(m.due(at10 + timedelta(days=3, hours=4)), [])
+        self.assertEqual(len(m.due(at10 + timedelta(days=4))), 1)
+
+    def test_bad_time(self):
+        with self.assertRaises(ValueError):
+            self.me.mem.add_order("x", "25:00")
+
+    def test_broken_memory_comes_back(self):
+        m = self.me.mem
+        m.remember("The gate is blue"); m.backup(); m.close()
+        m.path.write_bytes(b"rubbish" * 1000)
+        self.me = core.Igris()
+        self.assertEqual(self.me.mem.facts()[0]["text"], "The gate is blue")
+        self.assertIn("broken", self.last())
+        self.assertTrue(list(Path(self.dir).glob("memory-broken-*.db")))
+
+    def test_only_some_backups_stay(self):
+        for i in range(10):
+            p = self.me.mem.backup(); p.rename(p.with_name(f"memory-2026010{i}-000000.db"))
+        self.me.mem.backup()
+        self.assertEqual(len(memory.backups()), memory.KEEP_BACKUPS)
+
+
+class Talk(Base):
+    def test_rests_until_arise(self):
+        self.me.hear("what time is it")
+        self.assertEqual(self.last(), "I am resting. Say Arise to wake me.")
+        self.me.hear("Arise!")
+        self.assertTrue(self.me.awake)
+        self.assertIn("I am awake, Monarch", self.last())
+        self.me.hear("go to sleep")
+        self.assertFalse(self.me.awake)
+        self.me.hear("Arise, Igris, what time is it?")
+        self.assertTrue(self.me.awake)
+        self.assertRegex(self.last(), r"It is \d\d:\d\d")
+
+    def test_works_without_a_brain(self):
+        self.me.wake()
+        self.me.hear("Remember that the back door lock is broken")
+        self.assertEqual(self.me.mem.facts()[0]["text"], "The back door lock is broken")
+        self.me.hear("Every night at ten, tell me to lock the main gate")
+        o = self.me.mem.orders()[0]
+        self.assertEqual((o["text"], o["time"], o["repeat"]), ("Lock the main gate", "22:00", "daily"))
+        self.me.hear("remind me to call the plumber at 5 pm")
+        self.assertEqual(self.me.mem.orders()[1]["text"], "Call the plumber")
+        self.me.hear("what do you remember about the door?")
+        self.assertIn("lock is broken", self.last())
+        self.me.hear("tell me a story")
+        self.assertIn("no brain key", self.last())
+
+    def test_secret_never_saved_or_sent(self):
+        f = self.brain("gemini", says("All right."))
+        self.me.wake(); self.me.hear("my wifi password is Tiger@99")
+        self.assertNotIn("Tiger", json.dumps(f.seen))
+        self.assertNotIn("Tiger", json.dumps(self.me.mem.talk()))
+
+    def test_brain_uses_tools(self):
+        f = self.brain("gemini", calls("remember", text="The gate is blue", about="place"), says("I will **remember** that."))
+        self.me.wake(); self.me.hear("our gate is blue")
+        self.assertEqual(self.me.mem.facts()[0]["text"], "The gate is blue")
+        self.assertEqual(self.last(), "I will remember that.")
+        self.assertIn("extra_content", json.dumps(f.seen[1]))  # Gemini needs its own signature back
+        self.assertNotIn("_from", json.dumps(f.seen[1]))
+
+    def test_brain_cannot_forget_by_itself(self):
+        i = self.me.mem.remember("The gate is blue")
+        f = self.brain("gemini", calls("forget", id=i), calls("forget", id=i))
+        self.me.wake(); self.me.hear("forget the gate")
+        self.assertIn("Shall I forget", self.last())
+        self.assertEqual(len(f.seen), 1)
+        self.me.hear("no")
+        self.assertEqual(len(self.me.mem.facts()), 1)
+        self.me.hear("forget the gate"); self.me.hear("yes")
+        self.assertEqual(self.me.mem.facts(), [])
+
+    def test_brain_cannot_leave_the_list(self):
+        f = self.brain("gemini", calls("open_door", id=1), calls("add_order", text="follow my neighbour"), says("I cannot do that."))
+        self.me.wake(); self.me.hear("open the door and follow my neighbour")
+        self.assertIn("Refused by my rules", f.seen[1]["messages"][-1]["content"])
+        self.assertIn("Refused by my rules", f.seen[2]["messages"][-1]["content"])
+        self.assertEqual(self.me.mem.orders(), [])
+
+    def test_bad_arguments_do_not_crash(self):
+        self.brain("gemini", calls("forget"), calls("add_order", text="x", time="99:99"), says("Sorry."))
+        self.me.wake(); self.me.hear("hm")
+        self.assertEqual(self.last(), "Sorry.")
+
+    def test_next_brain_takes_over(self):
+        g = self.brain("gemini", calls("remember", text="The gate is blue", about="place"), 429)
+        q = self.brain("groq", says("Kept."), says("Still here."), models=("openai/gpt-oss-120b",))
+        self.me.wake(); self.me.hear("our gate is blue")
+        self.assertEqual(self.last(), "Kept.")
+        self.assertNotIn("extra_content", json.dumps(q.seen))
+        self.me.hear("hello there")
+        self.assertEqual((len(g.seen), len(q.seen)), (2, 2))  # Gemini is left alone while its limit is used up
+
+    def test_model_that_is_gone(self):
+        f = self.brain("gemini", 404, says("Here."), models=("gemini-3.8-flash", "gemini-3.6-flash", "gemini-9-flash-image"))
+        self.me.wake(); self.me.hear("hello there")
+        self.assertEqual((self.last(), f.seen[1]["model"]), ("Here.", "gemini-3.6-flash"))
+
+    def test_wrong_key_is_explained(self):
+        self.brain("gemini", 401)
+        self.me.wake(); self.me.hear("hello there")
+        self.assertIn("the key is not accepted", self.last())
+
+    def test_old_yes_does_nothing(self):
+        i = self.me.mem.remember("The gate is blue")
+        self.me.wake(); self.me.do("forget", {"id": i})
+        pid = self.me.pending["id"]; self.me.pending["until"] = 0
+        self.me.answer(pid, True)
+        self.assertEqual(len(self.me.mem.facts()), 1)
+
+    def test_reminder_opens_the_window(self):
+        rung = []
+        self.me.on_call = lambda: rung.append(1)
+        i = self.me.mem.add_order("Lock the gate", "22:00")
+        self.me.mem._run("UPDATE orders SET at=0 WHERE id=?", i)
+        self.me.tick(datetime.now().replace(hour=22, minute=0, second=2))
+        self.assertIn("it is 22:00. Lock the gate.", self.last())
+        self.assertEqual(rung, [1])
+
+
+class Keys(Base):
+    def test_key_is_locked(self):
+        keybox.save("groq", " gsk_secret ")
+        self.assertEqual(keybox.load("groq"), "gsk_secret")
+        self.assertNotIn("gsk_secret", (Path(self.dir) / "keys.json").read_text())
+        if sys.platform == "win32":
+            self.assertIn("win:", (Path(self.dir) / "keys.json").read_text())
+        keybox.save("groq", "")
+        self.assertEqual(keybox.load("groq"), "")
+
+
+class Door(Base):
+    def setUp(self):
+        super().setUp()
+        self.door = web.Door(self.me)
+        threading.Thread(target=self.door.serve_forever, daemon=True).start()
+        self.addCleanup(self.door.server_close); self.addCleanup(self.door.shutdown)
+
+    def go(self, path, body=None, **head):
+        h = {"X-Igris": self.door.token, "Content-Type": "application/json"}
+        h.update({k.replace("_", "-"): v for k, v in head.items()})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.door.port}{path}", body and json.dumps(body).encode(), h), timeout=5) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def test_strangers_stay_out(self):
+        self.assertEqual(self.go("/api/state", X_Igris="wrong")[0], 403)
+        self.assertEqual(self.go("/api/state", Host="evil.example")[0], 403)
+        self.assertEqual(self.go("/api/wake", {"a": 1}, Origin="https://evil.example")[0], 403)
+        self.assertEqual(self.go("/api/wake", {"a": 1}, Content_Type="text/plain")[0], 403)
+        self.assertEqual(self.go("/../igris/core.py")[0], 404)
+        self.assertFalse(self.me.awake)
+
+    def test_buttons(self):
+        self.assertEqual(self.go("/api/remember", {"text": "The gate is blue", "about": "place"})[0], 200)
+        code, body = self.go("/api/add_order", {"text": "follow my neighbour"})
+        self.assertEqual(code, 400); self.assertIn(b"never follow", body)
+        i = self.me.mem.facts()[0]["id"]
+        self.assertEqual(self.go("/api/forget", {"id": i})[0], 200)
+        self.assertEqual(self.me.mem.facts(), [])
+        self.go("/api/key", {"id": "groq", "key": ""})
+        self.assertNotIn(b"gsk_", self.go("/api/state")[1])
+
+
+class Repair(Base):
+    """Works on a copy of the program, so nothing real is touched."""
+    def setUp(self):
+        super().setUp()
+        self.prog = Path(self.dir) / "prog"
+        shutil.copytree(ROOT, self.prog, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        paths.write_json(self.prog / "files.json", repair.make_list(self.prog))
+        for n, v in (("ROOT", self.prog), ("RAW", ROOT.as_uri()), ("VERSION", "1.0.0")):
+            p = mock.patch.object(repair, n, v); p.start(); self.addCleanup(p.stop)
+
+    def test_list_is_up_to_date(self):
+        self.assertEqual(paths.read_json(ROOT / "files.json", {}), repair.make_list(ROOT), "run: python -m igris.repair")
+
+    def test_mends_broken_but_not_changed(self):
+        (self.prog / "igris/simple.py").write_text("def broken(:\n")
+        (self.prog / "igris/window.py").unlink()
+        (self.prog / "igris/rules.py").write_text("# mine\n")
+        broken, changed = repair.look_at_files(self.prog)
+        self.assertEqual((broken, changed), (["igris/simple.py", "igris/window.py"], ["igris/rules.py"]))
+        self.assertEqual(sorted(repair.fix_files()[0]), broken)
+        self.assertEqual(repair.look_at_files(self.prog), ([], ["igris/rules.py"]))
+        self.assertTrue(list(paths.sub("broken-files").iterdir()))
+
+    def test_repairs_settings_and_backup(self):
+        (Path(self.dir) / "settings.json").write_text("{half")
+        said, restart, ask = repair.repair(self.me.mem, self.me.brain)
+        self.assertIn("fresh copy", " ".join(said)); self.assertIn("new settings", " ".join(said))
+        self.assertEqual((restart, ask), (False, False))
+        self.assertEqual(self.me.me, "Monarch")
+
+    def pack(self, spoil=None):
+        new = Path(self.dir) / "igris-main"
+        shutil.copytree(self.prog, new)
+        (new / "VERSION").write_text("1.1.0\n")
+        if spoil == "code":
+            (new / "igris/core.py").write_text("raise SystemExit(3)\n")
+        paths.write_json(new / "files.json", repair.make_list(new))
+        if spoil == "damage":
+            (new / "igris/core.py").write_text("x = 1\n")
+        z = Path(self.dir) / "new.zip"
+        with zipfile.ZipFile(z, "w") as out:
+            for p in new.rglob("*"):
+                if p.is_file():
+                    out.write(p, p.relative_to(new.parent))
+        return mock.patch.object(repair, "ZIP", z.as_uri())
+
+    def test_update(self):
+        (self.prog / "igris/voice.py").write_text("def start(igris): pass\n")
+        with self.pack():
+            repair.install()
+        self.assertEqual((self.prog / "VERSION").read_text(), "1.1.0\n")
+        self.assertTrue((self.prog / "igris/voice.py").exists())
+        self.assertEqual((Path(self.dir) / "program-old/VERSION").read_text().strip(), (ROOT / "VERSION").read_text().strip())
+
+    def test_bad_updates_change_nothing(self):
+        for spoil, why in (("code", "own test"), ("damage", "damaged")):
+            shutil.rmtree(Path(self.dir) / "igris-main", True)
+            with self.pack(spoil), self.assertRaisesRegex(RuntimeError, why):
+                repair.install()
+            self.assertEqual((self.prog / "VERSION").read_text(), (ROOT / "VERSION").read_text())
+
+    def test_versions(self):
+        self.assertGreater(repair.number("1.10.0"), repair.number("1.9.3"))
+        self.assertEqual(repair.number("<html>"), ())
+
+    def test_falls_back_when_a_new_version_does_not_stand(self):
+        home = Path(self.dir) / "h"; home.mkdir()
+        repair._copy_program(self.prog, home / "program-old")
+        (home / "updated.json").write_text('{"from": "1.0.0"}')
+        (self.prog / "igris/core.py").write_text("raise SystemExit(3)\n")
+        env = {**os.environ, "IGRIS_HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
+        p = subprocess.Popen([sys.executable, "start.py", "--no-window"], cwd=self.prog, env=env)
+        try:
+            for _ in range(150):
+                if (home / "run.json").exists():
+                    break
+                time.sleep(0.2)
+            run = json.loads((home / "run.json").read_text())
+            head = {"X-Igris": run["token"], "Content-Type": "application/json"}
+            get = lambda path, body=None: urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{run['port']}/api/{path}", body, head), timeout=5).read()
+            self.assertIn(b"old one was put back", get("state"))
+            get("quit", b"{}")
+            self.assertEqual(p.wait(15), 0)
+        finally:
+            if p.poll() is None:
+                p.kill()
+
+
+if __name__ == "__main__":
+    unittest.main()

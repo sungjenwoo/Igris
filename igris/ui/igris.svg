@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 560">
+<defs>
+<linearGradient id="st" x1="0" x2="1"><stop offset="0" stop-color="#5b6472"/><stop offset=".45" stop-color="#2c323c"/><stop offset="1" stop-color="#12151b"/></linearGradient>
+<linearGradient id="fc" x1="0" x2="1"><stop offset="0" stop-color="#7c8696"/><stop offset=".5" stop-color="#3a414d"/><stop offset="1" stop-color="#181c23"/></linearGradient>
+<linearGradient id="pl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#e0263f"/><stop offset="1" stop-color="#6d0b1b"/></linearGradient>
+</defs>
+<path fill="#5a0815" d="M236 96C262 30 344 8 398 52c50 41 54 116 36 178 22 62 10 140-34 196 8-54-2-96-24-128-18-84-70-142-140-160z"/>
+<path fill="url(#pl)" d="M226 100C240 38 306 4 362 34c58 31 72 104 54 168 16 50 14 104-12 150 0-46-14-78-38-104-20-74-72-118-140-126z"/>
+<path fill="#f2566a" opacity=".55" d="M250 92c18-34 60-50 94-32 34 19 46 62 40 104-20-44-66-72-134-72z"/>
+<path fill="url(#st)" d="M94 468c-46 14-76 40-86 92h464c-10-52-40-78-86-92l-60-30H154z"/>
+<path fill="#0b0d11" d="M154 420h172l24 40-110 62-110-62z"/>
+<path fill="url(#st)" d="M240 78c-92 0-142 66-142 158 0 84 16 142 46 184 22 30 58 52 96 60 38-8 74-30 96-60 30-42 46-100 46-184 0-92-50-158-142-158z"/>
+<path fill="#0e1116" opacity=".6" d="M240 78c92 0 142 66 142 158 0 84-16 142-46 184-22 30-58 52-96 60 60-60 92-150 86-250-4-70-36-122-86-152z"/>
+<path fill="url(#fc)" d="M240 60l20 60-6 118h-28l-6-118z"/>
+<path fill="#07090c" d="M120 236c36-2 74 10 104 34l-10 22c-30-6-66-14-88-30zM360 236c-36-2-74 10-104 34l10 22c30-6 66-14 88-30z"/>
+<g class="eyes" fill="#ff3b4e"><path d="M140 246c24 2 50 12 70 28l-5 8c-24-4-46-12-62-24z"/><path d="M340 246c-24 2-50 12-70 28l5 8c24-4 46-12 62-24z"/></g>
+<path fill="url(#fc)" d="M240 268l22 30 60 18c-4 48-20 88-48 118l-34 34-34-34c-28-30-44-70-48-118l60-18z"/>
+<path fill="#0b0d11" opacity=".55" d="M240 268l22 30 60 18c-4 48-20 88-48 118l-34 34z"/>
+<g fill="#07090c"><path d="M184 340l34 14v10l-32-13zM190 368l28 12v10l-25-11zM200 396l18 8v10l-13-6zM296 340l-34 14v10l32-13zM290 368l-28 12v10l25-11zM280 396l-18 8v10l13-6z"/></g>
+<path fill="none" stroke="#a7b1c1" stroke-width="3" opacity=".6" d="M112 206c8-62 46-104 102-114"/>
+</svg>
