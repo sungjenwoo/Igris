@@ -49,6 +49,7 @@ The filters look for known words and number shapes, so they can miss an unusual 
 ## If something is wrong
 
 - **The window says he is not running:** double-click the Igris icon.
+- **No icon on the desktop:** open Igris.bat again, then press **Put his icon on my desktop** in Settings.
 - **He does not start:** open `%LOCALAPPDATA%\Igris\igris.log`. The last lines say why.
 - **An update does not start:** he puts the old version back by himself.
 

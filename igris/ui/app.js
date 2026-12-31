@@ -130,6 +130,7 @@ $('auto').onchange = () => post('settings', {autostart: $('auto').checked}).catc
 $('restore').append(remove('Bring back the last copy', async () => { $('healthsay').textContent = (await post('restore_backup')).text; }));
 $('clear').append(remove('Clear our talk', () => post('clear_talk')));
 $('design').onclick = async () => { $('moreerr').textContent = 'The folder is ' + (await post('design')).folder; };
+$('icon').onclick = async () => { $('iconsay').textContent = 'One moment.'; try { $('iconsay').textContent = (await post('icon')).text; } catch (x) { $('iconsay').textContent = x.message; } };
 $('fresh').onclick = () => location.reload();
 $('quit').onclick = async () => { await post('quit').catch(() => {}); };
 

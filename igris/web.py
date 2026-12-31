@@ -168,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/design":
             later(window.open_design)
             return {"folder": str(window.design())}
+        elif path == "/api/icon":
+            return {"text": window.desktop_icon()}
         elif path == "/api/quit":
             threading.Timer(0.5, me.stopping.set).start()
         elif path == "/api/show":

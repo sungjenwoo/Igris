@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY"):
     os.environ.pop(k, None)
 
-from igris import core, keybox, memory, paths, repair, rules, simple, web  # noqa: E402
+from igris import core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
 
 
 class Fake(ThreadingHTTPServer):
@@ -356,6 +356,20 @@ class Design(Door):
         for bad in ("/design/notes.txt", "/design/../keys.json", "/design/..%2Fkeys.json", "/design/none.png"):
             self.assertEqual(self.go(bad)[0], 404, bad)
         self.assertEqual(self.go("/design/face.png", X_Igris="wrong")[0], 403)
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows only")
+class Icon(Base):
+    def test_both_ways(self):
+        desk = Path(self.dir) / "My Desk"
+        desk.mkdir()
+        with mock.patch.object(window, "_desktop", lambda: desk):
+            with mock.patch.object(window, "_shortcut", lambda link: "blocked"):
+                self.assertIn("starter file", window.desktop_icon())
+            self.assertIn("start.py", (desk / "Igris.bat").read_text())
+            self.assertIn("My icon", window.desktop_icon())
+            self.assertTrue((desk / "Igris.lnk").exists())
+            self.assertFalse((desk / "Igris.bat").exists())
 
 
 class Repair(Base):

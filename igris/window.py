@@ -1,4 +1,5 @@
 """Opens Igris's window, puts his icon on the desktop and starts him with Windows when asked."""
+import logging
 import os
 import shutil
 import subprocess
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from . import ROOT, paths
 
+log = logging.getLogger("igris")
 PICTURES = ("svg", "png", "webp", "jpg", "jpeg", "gif")
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -90,18 +92,46 @@ def set_autostart(on: bool) -> None:
                 pass
 
 
-def desktop_icon() -> None:
-    """A shortcut named Igris on the desktop. Made again on each start, so it is right after the folder moves."""
-    if sys.platform != "win32":
-        return
+def _desktop() -> Path:
+    """The real desktop folder, also when OneDrive has moved it."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0 and buf.value:
+        return Path(buf.value)
+    return Path.home() / "Desktop"
+
+
+def _shortcut(link: Path) -> str:
+    """Make a Windows shortcut. Returns '' or the reason why it did not work."""
     q = lambda s: "'" + str(s).replace("'", "''") + "'"
-    script = ("$w = New-Object -ComObject WScript.Shell; "
-              "$s = $w.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Igris.lnk')); "
+    script = (f"$ErrorActionPreference = 'Stop'; $s = (New-Object -ComObject WScript.Shell).CreateShortcut({q(link)}); "
               f"$s.TargetPath = {q(_quiet_python())}; $s.Arguments = {q(chr(34) + str(ROOT / 'start.py') + chr(34))}; "
               f"$s.WorkingDirectory = {q(ROOT)}; $s.IconLocation = {q(ROOT / 'igris' / 'ui' / 'igris.ico')}; "
               "$s.Description = 'Igris'; $s.Save()")
+    exe = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     try:
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], timeout=30, check=False,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+        t = subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command", script], timeout=90, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, errors="replace", creationflags=0x08000000)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)[:300]
+    return "" if link.exists() else (t.stderr.strip() or "Windows gave no reason")[:300]
+
+
+def desktop_icon() -> str:
+    """Igris's icon on the desktop. When a shortcut is not possible, a small starter file does the same work.
+    Made again on each start, so it is right after the folder moves. Returns what happened, in simple words."""
+    if sys.platform != "win32":
+        return "The icon works only on Windows."
+    desk = _desktop()
+    link, plain = desk / "Igris.lnk", desk / "Igris.bat"
+    why = _shortcut(link)
+    if not why:
+        plain.unlink(missing_ok=True)
+        return f"My icon is on your desktop, in {desk}."
+    log.warning("the desktop shortcut did not work: %s", why)
+    try:
+        plain.write_text(f'@echo off\r\nstart "" "{_quiet_python()}" "{ROOT / "start.py"}"\r\n', encoding="mbcs", newline="")
+        return f"My starter file, Igris.bat, is on your desktop, in {desk}."
+    except (OSError, UnicodeError) as e:
+        log.warning("the starter file on the desktop did not work: %s", e)
+        return f"Windows did not let me write on your desktop ({desk}). The reason: {e}"

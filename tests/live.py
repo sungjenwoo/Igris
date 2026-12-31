@@ -44,6 +44,9 @@ if sys.platform == "win32":
     import subprocess
     desk = subprocess.run(["powershell", "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"], capture_output=True, text=True).stdout.strip()
     assert os.path.exists(os.path.join(desk, "Igris.lnk")), "no icon on the desktop"
+    os.remove(os.path.join(desk, "Igris.lnk"))
+    print("ok:", call("icon", {})["text"])
+    assert os.path.exists(os.path.join(desk, "Igris.lnk")), "the button did not bring the icon back"
     print("ok: icon on the desktop, start with Windows on and off")
 call("quit", {})
 time.sleep(4)
