@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Igris</title><link rel="icon" href="/igris.svg"><link rel="stylesheet" href="/app.css"></head>
+<title>Igris</title><link rel="icon" href="/igris.svg"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/design/my.css"></head>
 <body data-mood="resting">
 <aside>
   <div id="helm" aria-hidden="true"></div>
@@ -35,7 +35,7 @@
 
   <section id="health" hidden>
     <h2>Check and repair</h2><p>Igris looks at every part of himself and mends what he can.</p>
-    <div class="row"><button class="main" id="check">Check yourself</button><button id="repair">Repair yourself</button><button id="update">Look for an update</button></div>
+    <div class="row"><button class="main" id="check">Check yourself</button><button id="repair">Repair yourself</button><button id="update">Look for an update</button><span id="restore"></span></div>
     <p id="healthsay" role="status"></p><ul id="healthlist"></ul><p id="version"></p>
   </section>
 
@@ -49,6 +49,12 @@
     <form id="meform" class="row"><label for="me">Igris calls you</label><input id="me" maxlength="40"><button class="main">Save</button></form>
     <label class="tick" id="autorow"><input type="checkbox" id="auto"> Start Igris quietly when Windows starts</label>
     <p>When you close this window, Igris keeps running so your reminders still work. The icon on your desktop opens the window again.</p>
+    <h3>His look</h3>
+    <p>Put your own design in his design folder. Updates never change it.</p>
+    <div class="row"><button id="design">Open the design folder</button><button id="fresh">Show my changes</button></div>
+    <h3>Our talk</h3>
+    <div class="row"><span id="clear"></span></div>
+    <h3>Switch off</h3>
     <button id="quit">Switch Igris off</button>
     <p class="err" id="moreerr"></p>
   </section>

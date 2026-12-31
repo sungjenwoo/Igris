@@ -6,9 +6,30 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from . import ROOT
+from . import ROOT, paths
 
+PICTURES = ("svg", "png", "webp", "jpg", "jpeg", "gif")
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def design() -> Path:
+    """The Monarch's own look for Igris. It is with his memory, so an update never touches it."""
+    p = paths.sub("design")
+    css = p / "my.css"
+    if not css.exists():
+        css.write_text("/* Your own look for Igris. DESIGN.md in his folder explains it. */\n", encoding="utf-8")
+    return p
+
+
+def face() -> str:
+    """The name of the Monarch's own face picture for Igris, or ''."""
+    return next((f"face.{e}" for e in PICTURES if (design() / f"face.{e}").exists()), "")
+
+
+def open_design() -> None:
+    p = design()
+    if sys.platform == "win32":
+        os.startfile(p)
 
 
 def _browser():

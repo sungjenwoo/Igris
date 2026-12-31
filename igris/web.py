@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import queue
+import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import keybox, window
 
+DESIGN = {"css": "text/css", "svg": "image/svg+xml", "png": "image/png", "webp": "image/webp", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "woff2": "font/woff2", "ttf": "font/ttf"}
 log = logging.getLogger("igris")
 UI = Path(__file__).parent / "ui"
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css"), "/igris.svg": ("igris.svg", "image/svg+xml")}
@@ -70,8 +72,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in PAGES:
             name, kind = PAGES[u.path]
             return self._send(200, (UI / name).read_bytes(), kind)
+        m = re.fullmatch(r"/design/([\w-]+\.(\w+))", u.path)
+        if m and m[2].lower() in DESIGN and (window.design() / m[1]).is_file():
+            return self._send(200, (window.design() / m[1]).read_bytes(), DESIGN[m[2].lower()])
         if u.path == "/api/state":
-            return self._json({**self.server.igris.state(), "talk": self.server.igris.mem.talk(), "autostart": window.autostart()})
+            return self._json({**self.server.igris.state(), "talk": self.server.igris.mem.talk(), "autostart": window.autostart(), "face": window.face()})
         if u.path == "/api/events":
             return self._events()
         self._send(404)
@@ -142,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
             later(me.rest)
         elif path == "/api/answer":
             later(me.answer, int(a["id"]), a["yes"] is True)
-        elif path in ("/api/remember", "/api/add_order", "/api/forget", "/api/cancel_order", "/api/check_self", "/api/repair_self", "/api/check_update"):
+        elif path in ("/api/remember", "/api/add_order", "/api/forget", "/api/cancel_order", "/api/check_self", "/api/repair_self", "/api/check_update", "/api/restore_backup", "/api/clear_talk"):
             return by_hand(path[5:], a)
         elif path == "/api/install_update":
             with me.busy:
@@ -160,6 +165,9 @@ class Handler(BaseHTTPRequestHandler):
                 me.set(me=name)
             if "autostart" in a:
                 window.set_autostart(a["autostart"] is True)
+        elif path == "/api/design":
+            later(window.open_design)
+            return {"folder": str(window.design())}
         elif path == "/api/quit":
             threading.Timer(0.5, me.stopping.set).start()
         elif path == "/api/show":

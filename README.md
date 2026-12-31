@@ -1,6 +1,6 @@
 # Igris
 
-Igris is the silent guard of your own home and area. This is version 1.0, the part that lives in your Windows laptop. The voice, his eyes and the drone come later.
+Igris is the silent guard of your own home and area. This is the part that lives in your Windows laptop. The voice, his eyes and the drone come later.
 
 ## Start him
 
@@ -22,6 +22,7 @@ He needs Python 3.10 or newer. If it is missing, Igris.bat offers to install it.
 | `Every night at 10 remind me to lock the main gate` | He reminds you, also while he rests. |
 | `Check yourself` and `Repair yourself` | He looks at his files, memory, backups, disk, internet and brain, and mends what he can. |
 | `Update yourself` | He gets the newest version from this page, after your yes. |
+| `Clear our talk` | He clears the conversation after your yes. Memories and orders stay. |
 | `Rest` | He goes to sleep. Reminders still work. |
 
 Without a key or without internet he still does all of the above. With a brain he also talks freely and understands your own words.
@@ -55,4 +56,5 @@ The filters look for known words and number shapes, so they can miss an unusual 
 
 - `python -m unittest discover tests` runs the tests.
 - After changing files, set a new number in `VERSION` and run `python -m igris.repair`. It writes `files.json`, the list he uses to find broken files.
+- [DESIGN.md](DESIGN.md) shows how to give him your own look.
 - [VOICE.md](VOICE.md) shows where the voice part plugs in.

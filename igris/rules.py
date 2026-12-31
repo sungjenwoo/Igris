@@ -29,6 +29,7 @@ ACTIONS = {
     "forget": ASK,
     "cancel_order": ASK,
     "restore_backup": ASK,
+    "clear_talk": ASK,
     "install_update": ASK,
 }
 

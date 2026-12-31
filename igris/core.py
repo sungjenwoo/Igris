@@ -30,6 +30,11 @@ class Igris:
         self.stopping = threading.Event()
         self.on_call = lambda: None    # opens the window when he must speak and none is open
         self._n = 0
+        back = paths.home() / "stay-awake"
+        if back.exists():  # he was awake when he started again by himself
+            back.unlink(missing_ok=True)
+            self.awake, self.mood = True, "calm"
+            self.tell(f"I am back, {self.me}. This is version {VERSION}.")
         for note in (self.mem.note, self._went_back()):
             if note:
                 self.tell(note)
@@ -148,9 +153,9 @@ class Igris:
             return self.answer(self.pending["id"], what == "yes")
         if what in ("wake", "rest"):
             return self.wake() if what == "wake" else self.rest()
-        if what in ("check", "repair", "check_update", "update"):
+        if what in ("check", "repair", "check_update", "update", "clear"):
             self._mood("thinking")
-            action = {"check": "check_self", "repair": "repair_self", "update": "install_update"}.get(what, what)
+            action = {"check": "check_self", "repair": "repair_self", "update": "install_update", "clear": "clear_talk"}.get(what, what)
             return self.tell(self.do(action, {}))
         self._mood("thinking")
         try:
@@ -206,16 +211,19 @@ class Igris:
         return text
 
     def _need_yes(self, action, args):
+        text = None
         if action == "forget":
             f = self.mem.fact(int(args["id"]))
             if not f:
                 return "I have no memory with that number."
-            ask = f"Shall I forget this: \"{f['text']}\"?"
+            text = f["text"]
+            ask = f"Shall I forget this: \"{text}\"?"
         elif action == "cancel_order":
             o = self.mem.order(int(args["id"]))
             if not o:
                 return "I have no order with that number."
-            ask = f"Shall I drop this order: \"{o['text']}\"?"
+            text = o["text"]
+            ask = f"Shall I drop this order: \"{text}\"?"
         elif action == "install_update":
             words = self._do_check_update({})
             if not self.new_version:
@@ -225,9 +233,10 @@ class Igris:
             if changed:
                 ask += f" You changed {len(changed)} of my files. They will be replaced, and I keep a copy of yours."
         else:
-            ask = "My memory needs to be brought back from the last good copy. Newer things may be missing. Shall I do it?"
+            ask = "Shall I clear our whole talk? My memories and your orders stay." if action == "clear_talk" else \
+                "My memory needs to be brought back from the last good copy. Newer things may be missing. Shall I do it?"
         self._n += 1
-        self.pending = {"id": self._n, "action": action, "args": args, "ask": ask, "until": time.time() + WAIT_FOR_YES}
+        self.pending = {"id": self._n, "action": action, "args": args, "text": text, "ask": ask, "until": time.time() + WAIT_FOR_YES}
         self.send("state")
         return ask
 
@@ -243,6 +252,10 @@ class Igris:
             if not yes:
                 self.send("state")
                 return self.tell("Then I leave it as it is.")
+            row = {"forget": self.mem.fact, "cancel_order": self.mem.order}.get(p["action"])
+            if row and (row(int(p["args"]["id"])) or {"text": None})["text"] != p["text"]:
+                self.send("state")
+                return self.tell("That has changed since I asked, so I left it alone. Please ask me again.")
             try:
                 return self.tell(self.do(p["action"], p["args"], said_yes=True))
             except rules.Refused as e:
@@ -289,9 +302,16 @@ class Igris:
 
     def _do_restore_backup(self, a):
         try:
-            return f"My memory is back, from the copy of {self.mem.restore()}."
+            when = self.mem.restore()
         except RuntimeError as e:
             return str(e)
+        self.send("cleared")  # the talk is the one from the copy now
+        return f"My memory is back, from the copy of {when}."
+
+    def _do_clear_talk(self, a):
+        self.mem.clear_talk()
+        self.send("cleared")
+        return "Our talk is cleared. The older copies of my memory may still hold it until newer copies replace them."
 
     def _do_check_update(self, a):
         try:
@@ -316,6 +336,8 @@ class Igris:
 
     def again(self):
         self.restart = True
+        if self.awake:
+            (paths.home() / "stay-awake").touch()
         threading.Timer(1.5, self.stopping.set).start()
 
     # ---- the quiet work behind

@@ -267,6 +267,28 @@ class Talk(Base):
         self.me.answer(pid, True)
         self.assertEqual(len(self.me.mem.facts()), 1)
 
+    def test_yes_never_hits_something_else(self):
+        i = self.me.mem.remember("The gate is blue")
+        self.me.wake(); self.me.do("forget", {"id": i})
+        pid = self.me.pending["id"]
+        self.me.mem.forget(i); self.me.mem.remember("The key is with my sister")  # takes the same number
+        self.me.answer(pid, True)
+        self.assertEqual(self.me.mem.facts()[0]["text"], "The key is with my sister")
+
+    def test_clear_talk_keeps_memories(self):
+        self.me.mem.remember("The gate is blue")
+        self.me.wake(); self.me.hear("clear our talk")
+        self.assertGreater(len(self.me.mem.talk()), 2)
+        self.me.hear("yes")
+        self.assertEqual((len(self.me.mem.talk()), len(self.me.mem.facts())), (1, 1))
+
+    def test_stays_awake_over_a_restart(self):
+        self.me.wake(); self.me.again(); self.me.mem.close()
+        self.me = core.Igris()
+        self.assertTrue(self.me.awake)
+        self.me.mem.close(); self.me = core.Igris()
+        self.assertFalse(self.me.awake)
+
     def test_reminder_opens_the_window(self):
         rung = []
         self.me.on_call = lambda: rung.append(1)
@@ -321,6 +343,19 @@ class Door(Base):
         self.assertEqual(self.me.mem.facts(), [])
         self.go("/api/key", {"id": "groq", "key": ""})
         self.assertNotIn(b"gsk_", self.go("/api/state")[1])
+
+
+class Design(Door):
+    def test_own_design(self):
+        d = Path(self.dir) / "design"
+        self.assertEqual(self.go("/design/my.css")[0], 200)
+        self.assertEqual(json.loads(self.go("/api/state")[1])["face"], "")
+        (d / "face.png").write_bytes(b"picture"); (d / "notes.txt").write_text("x")
+        self.assertEqual(json.loads(self.go("/api/state")[1])["face"], "face.png")
+        self.assertEqual(self.go("/design/face.png"), (200, b"picture"))
+        for bad in ("/design/notes.txt", "/design/../keys.json", "/design/..%2Fkeys.json", "/design/none.png"):
+            self.assertEqual(self.go(bad)[0], 404, bad)
+        self.assertEqual(self.go("/design/face.png", X_Igris="wrong")[0], 403)
 
 
 class Repair(Base):

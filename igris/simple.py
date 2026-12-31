@@ -18,6 +18,7 @@ _EXACT = {
     "check": {"check yourself", "check your self", "self check", "how is your health", "status", "are you okay", "check", "are you fine"},
     "repair": {"repair yourself", "repair your self", "repair", "fix yourself", "heal yourself", "heal"},
     "check_update": {"check for updates", "check for update", "any update", "any updates", "is there an update"},
+    "clear": {"clear our talk", "clear the talk", "clear the chat", "clear chat", "delete the chat", "delete our talk"},
     "update": {"update yourself", "update your self", "update", "install the update", "install update"},
 }
 

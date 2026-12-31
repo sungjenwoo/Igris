@@ -11,7 +11,13 @@ const post = async (path, body = {}) => {
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
 // Igris's face
-fetch('/igris.svg').then(r => r.text()).then(t => $('helm').append(document.importNode(new DOMParser().parseFromString(t, 'image/svg+xml').documentElement, true)));
+const face = async name => {
+  if ($('helm').dataset.face === name) return;
+  $('helm').dataset.face = name;
+  if (name && !name.endsWith('.svg')) { const i = el('img'); i.src = '/design/' + name; i.alt = ''; return $('helm').replaceChildren(i); }
+  const svg = new DOMParser().parseFromString(await (await fetch(name ? '/design/' + name : '/igris.svg')).text(), 'image/svg+xml').documentElement;
+  $('helm').replaceChildren(document.importNode(svg, true));
+};
 
 // pages
 const open = page => {
@@ -49,7 +55,8 @@ $('no').onclick = () => post('answer', {id: state.pending.id, yes: false}).catch
 // lists: the second press on the red button is the Monarch's yes
 const remove = (word, go) => {
   const b = el('button', word);
-  b.onclick = () => { if (b.dataset.sure) { b.disabled = true; go().catch(() => { b.disabled = false; }); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.classList.add('main'); setTimeout(() => { delete b.dataset.sure; b.textContent = word; b.classList.remove('main'); }, 4000); } };
+  b.type = 'button';
+  b.onclick = () => { if (b.dataset.sure) { b.disabled = true; go().catch(() => {}).finally(() => { b.disabled = false; }); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.classList.add('main'); setTimeout(() => { delete b.dataset.sure; b.textContent = word; b.classList.remove('main'); }, 4000); } };
   return b;
 };
 const list = (ul, rows, empty, make) => {
@@ -120,13 +127,18 @@ const draw = s => {
   if (document.activeElement !== $('me')) $('me').value = s.me;
 };
 $('auto').onchange = () => post('settings', {autostart: $('auto').checked}).catch(x => { $('moreerr').textContent = x.message; });
+$('restore').append(remove('Bring back the last copy', async () => { $('healthsay').textContent = (await post('restore_backup')).text; }));
+$('clear').append(remove('Clear our talk', () => post('clear_talk')));
+$('design').onclick = async () => { $('moreerr').textContent = 'The folder is ' + (await post('design')).folder; };
+$('fresh').onclick = () => location.reload();
 $('quit').onclick = async () => { await post('quit').catch(() => {}); };
 
 const load = async () => {
   const r = await fetch('/api/state');
   if (!r.ok) throw new Error();
   const s = await r.json();
-  draw(s); s.talk.forEach(line);
+  if (state && state.version !== s.version) return location.reload();  // he has updated himself
+  draw(s); s.talk.forEach(line); face(s.face);
   $('autorow').hidden = s.autostart === null; $('auto').checked = !!s.autostart;
   $('gone').hidden = true;
 };
@@ -134,6 +146,7 @@ const ears = new EventSource('/api/events');
 ears.addEventListener('hello', () => load().catch(() => {}));
 ears.addEventListener('state', e => draw(JSON.parse(e.data)));
 ears.addEventListener('talk', e => { const m = JSON.parse(e.data); line(m); if (m.who === 'reminder') { chime(); open('talk'); } });
+ears.addEventListener('cleared', () => { shown = 0; $('log').replaceChildren(); load().catch(() => {}); });
 ears.onerror = () => { $('gone').hidden = false; };
 open('talk');
 }

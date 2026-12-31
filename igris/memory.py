@@ -162,6 +162,9 @@ class Memory:
     def talk(self, limit=80):
         return self._all("SELECT * FROM talk ORDER BY id DESC LIMIT ?", limit)[::-1]
 
+    def clear_talk(self):
+        self._run("DELETE FROM talk")
+
     # backups
     def backup(self) -> Path:
         dest = paths.sub("backups") / f"memory-{datetime.now():%Y%m%d-%H%M%S}.db"
