@@ -247,6 +247,14 @@ class Talk(Base):
         self.me.wake(); self.me.hear("hello there")
         self.assertEqual((self.last(), f.seen[1]["model"]), ("Here.", "gemini-3.6-flash"))
 
+    def test_nvidia_key_and_models_are_really_tried(self):
+        f = self.brain("nvidia", 410, says("yes"), says("Hello."), 401,
+                       models=("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-4-swift-40b-a4b", "nvidia/nemotron-ocr-v2"))
+        self.assertEqual(self.me.brain.test("nvidia"), "")
+        self.me.wake(); self.me.hear("hello there")
+        self.assertEqual((self.last(), f.seen[-1]["model"]), ("Hello.", "nvidia/nemotron-4-swift-40b-a4b"))
+        self.assertIn("not accepted", self.me.brain.test("nvidia"))
+
     def test_wrong_key_is_explained(self):
         self.brain("gemini", 401)
         self.me.wake(); self.me.hear("hello there")

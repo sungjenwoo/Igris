@@ -17,7 +17,9 @@ BRAINS = [
      "like": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"], "also": r"^(openai/gpt-oss-\d+b|llama-|qwen/)",
      "get": "https://console.groq.com/keys"},
     {"id": "nvidia", "name": "NVIDIA", "url": "https://integrate.api.nvidia.com/v1",
-     "like": ["openai/gpt-oss-120b", "meta/llama-3.3-70b-instruct"], "also": r"^(openai/gpt-oss|meta/llama-3\.[13]-\d+b-instruct)",
+     "like": ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b", "minimaxai/minimax-m3.1-flash", "poolside/laguna-xs-2.1"],
+     "also": r"^(nvidia/nemotron-[\d.]+-[a-z]+-\d+b-a\d+b|openai/gpt-oss-\d+b|qwen/qwen\d[\w.-]*|minimaxai/minimax-[\w.-]+|z-ai/glm-[\w.-]+)$",
+     "open_list": True,  # NVIDIA shows its list without looking at the key, so the key is tried with one short question
      "get": "https://build.nvidia.com"},
 ]
 
@@ -142,13 +144,19 @@ class Brain:
         b = next(x for x in BRAINS if x["id"] == bid)
         self.rest_until.pop(bid, None)
         self.models.pop(bid, None)
-        try:
-            self._pick(b)
-            self.why.pop(bid, None)
-            return ""
-        except _Fail as e:
-            self.why[bid], self.rest_until[bid] = str(e), time.time() + e.wait
-            return str(e)
+        for _ in range(4):
+            try:
+                model = self._pick(b)
+                if b.get("open_list"):
+                    self._ask(b, "/chat/completions", {"model": model, "messages": [{"role": "user", "content": "Say yes."}], "max_tokens": 5}, 25)
+                self.why.pop(bid, None)
+                return ""
+            except _Fail as e:
+                self.why[bid], self.rest_until[bid] = str(e), time.time() + max(e.wait, 30)
+                if not e.model:
+                    break
+                self.bad.add(model)
+        return self.why[bid]
 
     def ask(self, messages):
         """One answer: {'content', 'tool_calls', ...}. Moves on to the next brain when one fails."""
