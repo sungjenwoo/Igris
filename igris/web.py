@@ -110,12 +110,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = self.headers.get("Origin")
         size = int(self.headers.get("Content-Length") or 0)
-        ok = (self._known() and size <= 100_000 and self.headers.get("Content-Type", "").startswith("application/json")
+        picture = self.path == "/api/face"
+        ok = (self._known() and size <= (12_000_000 if picture else 100_000)
+              and self.headers.get("Content-Type", "").startswith("application/octet-stream" if picture else "application/json")
               and origin in (None, f"http://127.0.0.1:{self.server.port}", f"http://localhost:{self.server.port}"))
         if not ok:
             self.close_connection = True
             return self._send(403)
         try:
+            if picture:
+                return self._json({"face": window.put_face(self.rfile.read(size))})
             a = json.loads(self.rfile.read(size) or b"{}")
             self._json(self._act(self.path, a) or {"ok": True})
         except (KeyError, TypeError, ValueError) as e:
@@ -163,11 +167,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not name:
                     raise ValueError("Please write what I should call you.")
                 me.set(me=name)
+            if "look" in a:
+                me.set(look={**me.settings()["look"], **{k: str(v).lower() for k, v in dict(a["look"]).items()}} if a["look"] else {})
             if "autostart" in a:
                 window.set_autostart(a["autostart"] is True)
         elif path == "/api/design":
             later(window.open_design)
-            return {"folder": str(window.design())}
+            return {"folder": window.real_design()}
+        elif path == "/api/first_look":
+            window.drop_face()
+            me.set(look={})
         elif path == "/api/icon":
             return {"text": window.desktop_icon()}
         elif path == "/api/quit":

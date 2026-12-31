@@ -11,12 +11,21 @@ const post = async (path, body = {}) => {
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
 // Igris's face
-const face = async name => {
-  if ($('helm').dataset.face === name) return;
+const face = async (name, again) => {
+  if ($('helm').dataset.face === name && !again) return;
   $('helm').dataset.face = name;
-  if (name && !name.endsWith('.svg')) { const i = el('img'); i.src = '/design/' + name; i.alt = ''; return $('helm').replaceChildren(i); }
+  if (name && !name.endsWith('.svg')) { const i = el('img'); i.src = '/design/' + name + '?' + Date.now(); i.alt = ''; return $('helm').replaceChildren(i); }
   const svg = new DOMParser().parseFromString(await (await fetch(name ? '/design/' + name : '/igris.svg')).text(), 'image/svg+xml').documentElement;
   $('helm').replaceChildren(document.importNode(svg, true));
+};
+
+// his colours
+const dark = c => [1, 3, 5].reduce((n, i, k) => n + parseInt(c.slice(i, i + 2), 16) * [.299, .587, .114][k], 0) < 150;
+const look = l => {
+  const st = document.documentElement.style;
+  for (const k of ['side', 'red']) l[k] ? st.setProperty('--' + k, l[k]) : st.removeProperty('--' + k);
+  l.side ? st.setProperty('--onside', dark(l.side) ? '#fff' : '#15171a') : st.removeProperty('--onside');
+  for (const [k, first] of [['side', '#8e1024'], ['red', '#d3223b']]) if (document.activeElement !== $(k)) $(k).value = l[k] || first;
 };
 
 // pages
@@ -123,13 +132,26 @@ const draw = s => {
   list($('rulelist'), s.rules, '', r => item(r[0], r[1]));
   list($('healthlist'), s.health, 'Not checked yet.', h => { const li = item(h.name, h.text); li.className = h.ok ? 'ok' : 'bad'; return li; });
   $('version').textContent = 'Version ' + s.version + (s.new_version ? '. Version ' + s.new_version + ' is ready.' : '');
-  brains(s.brains);
+  brains(s.brains); look(s.look);
   if (document.activeElement !== $('me')) $('me').value = s.me;
 };
 $('auto').onchange = () => post('settings', {autostart: $('auto').checked}).catch(x => { $('moreerr').textContent = x.message; });
 $('restore').append(remove('Bring back the last copy', async () => { $('healthsay').textContent = (await post('restore_backup')).text; }));
 $('clear').append(remove('Clear our talk', () => post('clear_talk')));
-$('design').onclick = async () => { $('moreerr').textContent = 'The folder is ' + (await post('design')).folder; };
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = '';
+  if (!f) return;
+  if (f.size > 12e6) { $('looksay').textContent = 'That picture is too big. Please choose one under 12 MB.'; return; }
+  try {
+    const r = await fetch('/api/face', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: f}), d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    await face(d.face, true); $('looksay').textContent = 'This is my new face.';
+  } catch (x) { $('looksay').textContent = x.message || 'That did not work.'; }
+};
+for (const k of ['side', 'red']) $(k).onchange = () => post('settings', {look: {[k]: $(k).value}}).catch(() => {});
+$('first').onclick = async () => { await post('first_look'); await face('', true); $('looksay').textContent = 'My first look is back.'; };
+$('design').onclick = async () => { $('looksay').textContent = 'The folder is ' + (await post('design')).folder; };
 $('icon').onclick = async () => { $('iconsay').textContent = 'One moment.'; try { $('iconsay').textContent = (await post('icon')).text; } catch (x) { $('iconsay').textContent = x.message; } };
 $('fresh').onclick = () => location.reload();
 $('quit').onclick = async () => { await post('quit').catch(() => {}); };

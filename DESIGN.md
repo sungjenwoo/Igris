@@ -1,16 +1,28 @@
 # Your own look for Igris
 
-In Igris, open **Settings** and press **Open the design folder**. Everything in that folder is yours, and updates never change it. After a change, press **Show my changes**.
+## The easy way
 
-## A new face
+In Igris, open **Settings** and look for **His look**.
 
-Put a picture in the folder and name it `face.png`. These also work: `face.svg`, `face.webp`, `face.jpg`, `face.gif`. A picture with a see-through background looks best, about 900 pixels wide and 1000 high. While he rests, the picture gets dark.
+- **Choose a picture** gives him a new face.
+- **Side** and **Buttons** change his colours.
+- **Back to his first look** undoes both.
+
+A picture with a see-through background looks best, about 900 pixels wide and 1000 high. While he rests, the picture gets dark.
+
+## The full way
+
+**Open the design folder** opens a folder that is all yours. Updates never change it. After a change there, press **Show changes from the folder**.
+
+### A new face
+
+Put a picture in the folder and name it `face.png`. These also work: `face.svg`, `face.webp`, `face.jpg`, `face.gif`.
 
 To make the eyes glow, sleep and pulse as they do now, use `face.svg` and put `class="eyes"` on the eyes.
 
 To go back to the first face, take your picture out of the folder.
 
-## New colours and letters
+### New colours and letters
 
 Write in `my.css`. For example:
 
@@ -29,4 +41,4 @@ h1 { font-family: Georgia, serif; }
 
 You can use your own pictures and letters from the same folder, for example `aside { background-image: url(castle.png); background-size: cover; }`.
 
-If something looks broken, empty `my.css` and press **Show my changes**.
+If something looks broken, empty `my.css` and press **Show changes from the folder**.

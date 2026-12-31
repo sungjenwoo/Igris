@@ -52,8 +52,11 @@
     <button id="icon">Put his icon on my desktop</button>
     <p id="iconsay" role="status"></p>
     <h3>His look</h3>
-    <p>Put your own design in his design folder. Updates never change it.</p>
-    <div class="row"><button id="design">Open the design folder</button><button id="fresh">Show my changes</button></div>
+    <p>Choose your own picture and colours. Updates never change them.</p>
+    <div class="row"><button class="main" id="pick">Choose a picture</button><input type="file" id="file" accept="image/*" hidden>
+      <label class="tick">Side <input type="color" id="side" value="#8e1024"></label><label class="tick">Buttons <input type="color" id="red" value="#d3223b"></label></div>
+    <div class="row"><button id="first">Back to his first look</button><button id="design">Open the design folder</button><button id="fresh">Show changes from the folder</button></div>
+    <p id="looksay" role="status"></p>
     <h3>Our talk</h3>
     <div class="row"><span id="clear"></span></div>
     <h3>Switch off</h3>
