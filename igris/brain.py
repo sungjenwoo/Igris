@@ -150,6 +150,7 @@ class Brain:
                 if b.get("open_list"):
                     self._ask(b, "/chat/completions", {"model": model, "messages": [{"role": "user", "content": "Say yes."}], "max_tokens": 5}, 25)
                 self.why.pop(bid, None)
+                self.rest_until.pop(bid, None)
                 return ""
             except _Fail as e:
                 self.why[bid], self.rest_until[bid] = str(e), time.time() + max(e.wait, 30)
