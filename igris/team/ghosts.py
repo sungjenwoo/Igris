@@ -22,6 +22,8 @@ TURNS = 5          # how often one helper may think about one question
 TIME = 50          # seconds for one question
 AHEAD = 3          # pages that are opened before anybody asks for them
 BESIDE = 1.5       # seconds until a second search engine is asked beside a slow one
+PAGES = 5          # seconds until he goes on without the pages that still load
+LAST = .35         # when one page is there and the list did not give the answer, the others get this long
 SEARCH = ["https://html.duckduckgo.com/html/?q=", "https://www.bing.com/search?q=", "https://www.google.com/search?hl=en&q="]
 _BLOCKED = re.compile(r"unusual traffic|are you a (?:robot|human)|not a robot|captcha|verify (?:that )?you are|bots use|anomaly|access denied|checking your browser|security of your connection|enable javascript and cookies", re.I)
 _OWN = re.compile(r"(?:^|\.)(?:duckduckgo\.com|bing\.com|microsoft\.com|msn\.com|google\.[a-z.]+|gstatic\.com|googleadservices\.com|live\.com|microsofttranslator\.com)$")
@@ -147,6 +149,7 @@ class Ghost:
         self.team, self.question, self.search, self.address = team, question, search or question, address
         self.halt = halt or threading.Event()
         self.label, self.pages, self.tabs, self.notes, self.trail, self.over = "Searching", [], [], [], [], False
+        self.late = []  # pages that still load
         self.began = time.time()
         self.links = set()  # every address that stood openly on a page he read
 
@@ -174,24 +177,30 @@ class Ghost:
 
     def _list(self, engine, words, tab):
         """What one search engine finds: (engine, tab, page, addresses), or None when it shows no list."""
-        page = tab.go(engine + quote_plus(words), 12, self.halt)
-        found, end = results(page), time.time() + 2.5
-        while len(found) < 3 and time.time() < end and not _BLOCKED.search(" ".join(page["lines"][:12])) and not self.halt.wait(.15):  # some engines write their list a little later
-            try:
-                page = tab.read()
-                found = results(page)
-            except Lost:
-                if tab.closed:
-                    raise
-        if len(found) > 2 and not _BLOCKED.search(" ".join(page["lines"][:12])):
-            return engine, tab, page, found
+        for most in (2.5, 1.5):  # a new visitor sometimes gets an empty page first, and the list when he asks again
+            if most == 1.5:
+                log.info("helper: once more, %s", urlsplit(engine).hostname)
+            page = tab.go(engine + quote_plus(words), 12, self.halt)
+            found, end = results(page), time.time() + most
+            while len(found) < 3 and time.time() < end and not _BLOCKED.search(" ".join(page["lines"][:12])) and not self.halt.wait(.15):  # some engines write their list a little later
+                try:
+                    page = tab.read()
+                    found = results(page)
+                except Lost:
+                    if tab.closed:
+                        raise
+            if _BLOCKED.search(" ".join(page["lines"][:12])) or self.halt.is_set():
+                break
+            if len(found) > 2:
+                return engine, tab, page, found
         log.info("helper: %s gave no list, only: %s", urlsplit(engine).hostname, " ".join(page["lines"])[:90])
         return None
 
     def _search(self, words):
         """Ask the search engine that worked last time. When it is slow or shuts its door, the next one is asked beside it. The first good list wins.
         The first search after his start asks two at once, because nobody knows yet which one answers today."""
-        engines, lines, beside, end = SEARCH[self.team.engine:] + SEARCH[:self.team.engine], [], 0, time.time() + 20
+        began, engines, lines, beside = time.time(), SEARCH[self.team.engine:] + SEARCH[:self.team.engine], [], 0
+        end = began + 20
         while (engines or lines) and time.time() < end:
             if engines and (not lines or time.time() > beside):
                 lines.append(begin(self._list, engines.pop(0), words, self.tabs[0] if beside == 0 and self.tabs else self._tab()))
@@ -204,6 +213,7 @@ class Ghost:
                     continue
                 engine, tab, page, found = got
                 self.team.works(SEARCH.index(engine))  # so the next search starts with it
+                log.info("helper: list from %s after %.1f s", urlsplit(engine).hostname, time.time() - began)
                 self._leave(tab)
                 self._keep(tab, page, 3000)
                 self.trail.append({"do": "search", "text": words, "url": page["url"]})
@@ -214,30 +224,38 @@ class Ghost:
         tab = self._tab()
         return tab, tab.go(url, 5, self.halt)
 
+    def _collect(self):
+        """Take the pages that are there by now."""
+        for q in [q for q in self.late if not q.empty()]:
+            self.late.remove(q)
+            if (got := q.get()) and 120 < (size := sum(map(len, got[1]["lines"]))) and not (size < 1200 and _BLOCKED.search(" ".join(got[1]["lines"]))):
+                self._keep(*got)
+
     def _look_around(self, words):
         """Search. Then two things at once: the brain reads the list of results, and the best pages open already."""
         self.label = "Searching: " + words[:40]
         self._leave(*self.tabs[:1])
-        self.pages = []
+        self.pages, self.late = [], []
         found = self._search(words)
         if not self.pages:  # he was stopped
             return None
         list_page = self.pages[-1]
         early = begin(self._think, [list_page])
         good = [u for u in found if not _FLAT.search(urlsplit(u).hostname or "")][:AHEAD] or found[:1]
-        opened, first = [begin(self._ahead, u) for u in good], None
-        end, self.label = time.time() + 5, f"Reading {len(good)} pages"
+        self.late, first, enough = [begin(self._ahead, u) for u in good], None, 0.0
+        began, self.label = time.time(), f"Reading {len(good)} pages"
+        end = began + PAGES
         while time.time() < end and not self.halt.wait(.03):
             if first is None and not early.empty():
                 first = early.get() or {}
                 if first.get("answer") and first.get("sure") and not checker.unfounded(first["answer"], self._text()):
                     return first  # the list already said it clearly
-            for q in [q for q in opened if not q.empty()]:
-                opened.remove(q)
-                if (got := q.get()) and 120 < (size := sum(map(len, got[1]["lines"]))) and not (size < 1200 and _BLOCKED.search(" ".join(got[1]["lines"]))):
-                    self._keep(*got)
-            if not opened or first is not None and len(self.pages) > 2:
+            self._collect()
+            if first is not None and len(self.pages) > 1:
+                enough = enough or time.time() + LAST
+            if not self.late or first is not None and len(self.pages) > 2 or enough and time.time() > enough:
                 break
+        log.info("helper: %d of %d pages after %.1f s", len(good) - len(self.late), len(good), time.time() - began)
         return None
 
     # ---- thinking
@@ -313,7 +331,9 @@ class Ghost:
         for turn in range(TURNS):
             if self.halt.is_set() or time.time() - self.began > TIME:
                 break
-            got = got or self._think(strong=turn > 1)
+            if not got:
+                self._collect()  # a slow page may be there now
+                got = self._think(strong=turn > 1)
             if got.get("answer"):
                 return self._checked(got)
             steps, got = [s for s in got.get("steps") or [] if isinstance(s, dict)][:3], None
@@ -373,8 +393,9 @@ class Ghosts:
         if self.stage is None:
             self.browser.ready(SEARCH[self.engine].split("?")[0])
 
-    def look_up(self, jobs, work, tell=lambda: None):
-        """Several questions at the same time. jobs: [{'question', 'search', 'address'}]. Returns what each helper found, in the same order."""
+    def look_up(self, jobs, work, tell=lambda: None, each=lambda i, got: None):
+        """Several questions at the same time. jobs: [{'question', 'search', 'address'}]. Returns what each helper found, in the same order.
+        each: gets every answer at once, before the others are there."""
         room, out = threading.Semaphore(AT_ONCE), [None] * len(jobs)
 
         def one(i, job):
@@ -394,6 +415,7 @@ class Ghosts:
                     finally:
                         self.now.remove(g)
                     break
+                each(i, out[i])
         threads = [threading.Thread(target=one, args=x, daemon=True) for x in enumerate(jobs)]
         for t in threads:
             t.start()

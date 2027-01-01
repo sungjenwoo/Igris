@@ -138,6 +138,32 @@ class GhostHands(WithBrowser):
         self.assertEqual(([g["answer"] for g in got], len(f.seen)), (["Found."] * 3, 3), [g.get("why") for g in got])
         self.assertLess(time.time() - began, 12)
 
+    def test_an_empty_list_is_asked_for_once_more(self):
+        s = self.stage()
+        full, times = s.pages[LIST], []
+        s.pages[LIST] = lambda u: (times.append(u), full if len(times) > 1 else "<p>Skip to content</p>")[1]
+        self.brain("gemini", found(answer="It opens early.", sure=True, page=1))
+        with mock.patch.object(ghosts, "BESIDE", 9):
+            self.team.proven = True
+            self.assertEqual(self.ask()["answer"], "It opens early.")
+        self.assertEqual((len(times), self.team.engine), (2, 0))
+
+    def test_slow_pages_do_not_hold_him_up(self):
+        """Two pages never come. He reads the one that is there, and does not wait for the others."""
+        self.stage(**{"https://a.example/one": ..., "https://b.example/two": self.LONG, "https://c.example/three": ...})
+        self.brain("gemini", found(steps=[{"do": "open", "n": 1}]), found(answer="It opens at 7:30.", sure=True, page=2))
+        with mock.patch.object(ghosts, "PAGES", 60), mock.patch.object(ghosts.Ghost, "_ahead", lambda g, url: (tab := g._tab(), tab.go(url, 60, g.halt))):
+            got = self.ask()
+        self.assertEqual(got["answer"], "It opens at 7:30.")
+        self.assertLess(got["seconds"], 30)  # waiting for all pages takes more than sixty
+
+    def test_a_running_clock_on_a_page(self):
+        self.stage(**{"https://a.example/one": self.LONG + "<p id=c></p><script>let n=0;setInterval(()=>{document.getElementById('c').textContent='x'.repeat(n++%9+1)},20)</script>"})
+        tab = self.team.browser.tab(self.team.stage)
+        began = time.time()
+        self.assertIn("7:30", " ".join(tab.go("https://a.example/one", 60)["lines"]))
+        self.assertLess(time.time() - began, 30)
+
     def test_a_slow_search_engine_does_not_hold_him_up(self):
         s = self.stage(**{ghosts.SEARCH[1]: self.LIST_2, "https://a.example/one": ..., "https://b.example/two": ..., "https://c.example/three": ...})
         s.pages[LIST] = ...

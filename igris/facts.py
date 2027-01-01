@@ -21,7 +21,10 @@ def weather(place: str, lines) -> str:
         return words
 
     def get(url):
-        code, _, data = lines.ask(url, {"User-Agent": "Igris/3"}, None, 8)
+        try:
+            code, _, data = lines.ask(url, {"User-Agent": "Igris/3"}, None, 2.5)
+        except OSError:  # nearly always there in half a second, so a second try is quicker than a long wait
+            code, _, data = lines.ask(url, {"User-Agent": "Igris/3"}, None, 6)
         if code != 200:
             raise OSError("the weather service did not answer")
         return json.loads(data)

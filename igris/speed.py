@@ -5,7 +5,7 @@ import time
 
 from . import paths
 
-KINDS = {"direct": "Clear orders", "ready": "Prepared answers", "tool": "My own tools", "talk": "Short talk", "web": "Questions for the internet", "hard": "Hard questions", "screen": "Work on your screen"}
+KINDS = {"direct": "Clear orders", "ready": "Prepared answers", "tool": "My own tools", "talk": "Short talk", "web": "Questions for the internet", "first": "First answer when you ask several things", "hard": "Hard questions", "screen": "Work on your screen"}
 
 
 class Speed:

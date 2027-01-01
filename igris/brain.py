@@ -43,7 +43,7 @@ BRAINS = [
 ]
 
 
-PATIENCE = {"talk": 3.0, "see": 5.0, "strong": 12.0}  # after so many seconds a second brain thinks beside the first
+PATIENCE = {"talk": 2.0, "see": 5.0, "strong": 12.0}  # after so many seconds a second brain thinks beside the first
 
 
 def tool(name, what, need=(), /, **props):

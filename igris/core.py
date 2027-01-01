@@ -28,6 +28,7 @@ class Igris:
         self.owl = owl.Owl(self)
         self.working = []              # what he is busy with: helpers that read, the screen agent, watching
         self.words = ""                # what the Monarch said last
+        self.early, self.asked_at = [], 0.0  # answers that were shown before the others were there
         self.found, self.given = [], {}  # what the helpers brought back for this message, and which prepared answers were used
         self.awake = False
         self.voice = False             # True when the voice part runs
@@ -91,13 +92,26 @@ class Igris:
             except queue.Full:
                 self.ears.discard(q)
 
-    def tell(self, text, kind="igris"):
-        row = self.mem.say(kind, text)
-        self.send("talk", row)
+    def tell(self, text, kind="igris", early=()):
+        """early: the parts of this answer that were shown already."""
+        row, new = self.mem.say(kind, text), text
+        for t in early:
+            new = new.replace(t, "", 1)
+        self.send("talk", {**row, "new": " ".join(new.split())} if early else row)  # new: what was not shown yet
         return row
+
+    def show_early(self, text):
+        """One of several answers is there. The Monarch sees it at once and does not wait for the slowest one."""
+        if text:
+            log.info("first answer after %.1f s" if not self.early else "next answer after %.1f s", time.time() - self.asked_at)
+            if not self.early:
+                self.speed.add("first", time.time() - self.asked_at)
+            self.early.append(text)
+            self.send("part", text)
 
     def hearing(self, text):
         """The voice part can show words here while they are still being spoken."""
+        self.ahead.warm()
         self.send("hearing", " ".join(str(text).split())[:300])
 
     def _mood(self, m):
@@ -241,7 +255,7 @@ class Igris:
         try:
             said = self._work(text)
             if said:
-                self.tell(said)
+                self.tell(said, early=self.early)
         except NoBrain as e:
             done = simple.answer(text, self.mem, self.me)
             if done and done[0] == "say":
@@ -253,7 +267,8 @@ class Igris:
 
     def _work(self, text):
         """The fastest way to an answer: prepared, by a tool, by clear words, split like the last time, and only then by thinking."""
-        began, key, self.found = time.time(), simple.plain(text), []
+        began, key, self.found, self.early = time.time(), simple.plain(text), [], []
+        self.asked_at = began
         before = self.ahead.next(key)
         if time.time() - self.given.get(key, 0) > 300 and not re.search(r"\b(?:again|refresh|latest|right now|live)\b", text, re.I) and (said := self.ahead.ready(key)):
             self.given[key] = time.time()
@@ -288,12 +303,12 @@ class Igris:
         return said
 
     # ---- the hidden helpers
-    def look_up(self, jobs):
-        """Send a helper for each question, all at the same time. Returns what they found, each with 'said'."""
+    def look_up(self, jobs, each=lambda i, said: None):
+        """Send a helper for each question, all at the same time. Returns what they found, each with 'said'. each: gets every answer as soon as it is there."""
         work = ghosts.Work("Searching")
         self.begin(work)
         try:
-            out = self.ghosts.look_up(jobs, work, lambda: self.send("state"))
+            out = self.ghosts.look_up(jobs, work, lambda: self.send("state"), lambda i, got: each(i, "" if work.halt.is_set() else self.sentences([got])))
         finally:
             self.end(work)
         out = [o or {"question": j["question"], "answer": "", "why": "I stopped", "sure": False, "url": "", "host": "", "links": set()} for o, j in zip(out, jobs)]

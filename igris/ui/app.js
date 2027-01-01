@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id);
-let state = null, quiet = 0, still = 0;
+let state = null, quiet = 0, still = 0, grown = '';
 
 const post = async (path, body = {}) => {
   const r = await fetch('/api/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -171,10 +171,12 @@ ears.addEventListener('hello', () => load().catch(() => {}));
 ears.addEventListener('state', e => draw(JSON.parse(e.data)));
 ears.addEventListener('talk', e => {
   const m = JSON.parse(e.data);
+  grown = '';
   if (m.who === 'me') return;
   if (m.who === 'reminder') { chime(); if (document.hidden) document.title = 'Reminder from Igris'; }
   if (!state?.pending) say(m.text, m.who === 'reminder');
 });
+ears.addEventListener('part', e => { if (!state?.pending) say(grown = (grown + ' ' + JSON.parse(e.data)).trim(), true); });  // one of several answers, before the others are there
 ears.addEventListener('page', e => open(JSON.parse(e.data)));
 if (document.getElementById(location.hash.slice(1))?.matches('#room section')) { open(location.hash.slice(1)); history.replaceState(null, '', '/'); }
 ears.onerror = () => { lost = true; document.body.dataset.mood = 'resting'; $('call').textContent = ''; say('Igris is not running. Open him with his icon on your desktop.', true); };

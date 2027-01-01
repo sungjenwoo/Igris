@@ -72,6 +72,7 @@ class Mind:
         self.ears = igris.listen()
         self.focus, self.hover, self.heard = False, "", ""
         self.said, self.until, self.wanted = [], 0.0, 0.0
+        self.open = False  # is this answer still growing?
         self.chime = False
         if igris.awake or igris.fresh:
             row = next((r for r in reversed(igris.mem.talk(3)) if r["who"] != "me"), None)
@@ -81,6 +82,14 @@ class Mind:
     def say(self, text, stay=False, now=None):
         self.said, self.stay, self.whole = parts(text), stay, text
         self._turn(now or time.time())
+
+    def more(self, text, now=None):
+        """Another part of the same answer. What is being read now stays until it was read."""
+        if text and not self.said:
+            self.say(text, now=now)
+        elif text:
+            self.said += parts(text)
+            self.whole += " " + text
 
     def _turn(self, now):
         self.until = now + 3600 * 12 if self.stay else now + max(5.0, len(self.said[0]) * .075)
@@ -100,16 +109,23 @@ class Mind:
             except queue.Empty:
                 break
             if kind == "talk" and data["who"] == "me":
-                self.heard, self.said = data["text"], []
+                self.heard, self.said, self.open = data["text"], [], False
+            elif kind == "part":
+                self.more(data, now)
+                self.open = True
+            elif kind == "talk" and "new" in data:
+                self.heard, self.open = "", False
+                self.more(data["new"], now)
             elif kind == "talk":
                 self.heard = ""
                 self.chime = self.chime or data["who"] == "reminder"
                 self.say(data["text"], data["who"] == "reminder", now)
+                self.open = False
             elif kind == "hearing":
                 self.heard = str(data or "")
         if self.ears not in self.me.ears:  # he spoke faster than the bar could follow
             self.me.ears.add(self.ears)
-        if self.said and now > self.until and self.hover != "bubble":
+        if self.said and now > self.until and self.hover != "bubble" and (len(self.said) > 1 or not self.open):
             self.next(now)
 
     def asks(self, now=None):
@@ -475,3 +491,5 @@ if sys.platform == "win32":
                         m.later(self.me.rest)
             elif code >= 32:
                 m.line.add(chr(code))
+                if self.me.awake:
+                    self.me.ahead.warm()

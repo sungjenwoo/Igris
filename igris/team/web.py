@@ -17,6 +17,10 @@ log = logging.getLogger("igris")
 IDLE = 600  # the hidden browser is closed after ten minutes without work
 
 
+ADS = [f"*{x}*" for x in ("doubleclick.net", "googlesyndication.com", "googletagmanager.com", "google-analytics.com", "googletagservices.com", "adservice.google.", "amazon-adsystem.com", "adnxs.com", "criteo.", "taboola.com",
+                          "outbrain.com", "pubmatic.com", "rubiconproject.com", "scorecardresearch.com", "connect.facebook.net", "izooto.com", "moatads.com", "openx.net", "hotjar.com", "clarity.ms")]  # nothing to read there, and they make pages slow
+
+
 class Lost(Exception):
     """The page or the browser did not answer."""
 
@@ -285,7 +289,7 @@ class Tab:
         self.world, self.page = None, {"url": "", "title": "", "lines": [], "things": []}
         self.moved, self.loading = 0, False  # how often another page came, and whether one is on its way
         for method, p in (("Page.enable", {}), ("Emulation.setFocusEmulationEnabled", {"enabled": True}), ("Network.enable", {}),
-                          ("Network.setBlockedURLs", {"urls": ["*.mp4*", "*.webm*", "*.m3u8*", "*.woff2*", "*.woff*", "*doubleclick.net*", "*googlesyndication.com*"]})):
+                          ("Network.setBlockedURLs", {"urls": ["*.mp4*", "*.webm*", "*.m3u8*", "*.woff2*", "*.woff*", *ADS]})):
             self.wire.send(method, p, self.session)
         if stage is not None:
             self._call("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
@@ -350,9 +354,9 @@ class Tab:
                 if self.closed or not self.wire.open:
                     raise
                 continue
-            calm = calm + 1 if n == last and n > 0 else 0
+            calm = calm + 1 if n > 0 and abs(n - last) <= n // 50 else 0  # a clock or a running price may change all the time
             last = n
-            if calm >= (1 if done == "complete" and n > 200 else 3 if done == "complete" else 5 if n > 400 else 99):
+            if calm >= (1 if done == "complete" and n > 200 else 3 if done == "complete" or done == "interactive" and n > 400 else 5 if n > 400 else 99):
                 break
         return self.read()
 

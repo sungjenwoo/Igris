@@ -83,6 +83,8 @@ def main() -> int:
     threading.Thread(target=window.desktop_icon, daemon=True).start()
     if hands.ready():
         threading.Thread(target=hands.know_apps, daemon=True).start()
+    if me.awake:  # he started again by himself, so the next question can come at once
+        me.ahead.warm()
     if (Path(__file__).parent / "voice.py").exists():  # the voice part, see VOICE.md
         try:
             importlib.import_module("igris.voice").start(me)
