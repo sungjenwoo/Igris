@@ -149,5 +149,6 @@ ears.addEventListener('talk', e => {
   if (!state?.pending) say(m.text, m.who === 'reminder');
 });
 ears.addEventListener('page', e => open(JSON.parse(e.data)));
+if (document.getElementById(location.hash.slice(1))?.matches('#room section')) { open(location.hash.slice(1)); history.replaceState(null, '', '/'); }
 ears.onerror = () => { lost = true; document.body.dataset.mood = 'resting'; $('call').textContent = ''; say('Igris is not running. Open him with his icon on your desktop.', true); };
 }

@@ -165,6 +165,6 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/quit":
             threading.Timer(0.5, me.stopping.set).start()
         elif path == "/api/show":
-            later(window.show, self.server.url)
+            later(me.on_call)
         else:
             raise ValueError("I do not know that")

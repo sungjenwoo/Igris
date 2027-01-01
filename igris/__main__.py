@@ -7,7 +7,7 @@ import threading
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, paths, window
+from . import VERSION, bar, paths, window
 
 
 def running():
@@ -21,6 +21,15 @@ def running():
             return r if "awake" in json.load(x) else None
     except (OSError, ValueError, KeyError):
         return None
+
+
+def call_him(r):
+    """His icon was opened while he runs: he shows himself."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # so that he can take the keyboard
+    req = urllib.request.Request(f"http://127.0.0.1:{r['port']}/api/show", b"{}", {"X-Igris": r["token"], "Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=5).close()
 
 
 def selftest() -> int:
@@ -42,7 +51,7 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="igris")
-    ap.add_argument("--no-window", action="store_true", help="start quietly, without opening the window")
+    ap.add_argument("--no-window", action="store_true", help="start quietly, without showing himself")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -53,7 +62,7 @@ def main() -> int:
     already = running()
     if already:
         if not a.no_window:
-            window.show(f"http://127.0.0.1:{already['port']}/?k={already['token']}")
+            call_him(already)
         return 0
 
     from .core import Igris
@@ -63,6 +72,10 @@ def main() -> int:
     door = Door(me, int(old.get("port") or 47873), old.get("token"))
     paths.write_json(paths.home() / "run.json", {"port": door.port, "token": door.token})
     me.on_call = lambda: window.show(door.url)
+    me.on_page = lambda page: window.workspace(door.url, page)
+    on_desktop = bar.start(me, me.on_page)
+    if on_desktop:
+        me.on_call = on_desktop.call
     threading.Thread(target=door.serve_forever, daemon=True).start()
     threading.Thread(target=me.run, daemon=True).start()
     threading.Thread(target=window.desktop_icon, daemon=True).start()
@@ -75,7 +88,7 @@ def main() -> int:
             me.tell("My voice part did not start. The reason is in igris.log.")
     log.info("Igris %s is ready on port %s", VERSION, door.port)
     if not a.no_window:
-        window.show(door.url)
+        me.on_call()
     try:
         while not me.stopping.wait(1):
             pass

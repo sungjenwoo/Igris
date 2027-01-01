@@ -29,14 +29,16 @@ def command(text: str) -> str:
 
 
 PAGES = {"memory": "memory", "memories": "memory", "orders": "orders", "order": "orders", "rules": "rules", "repair": "repair", "health": "repair",
-         "brain": "brain", "settings": "settings", "setting": "settings"}
+         "brain": "brain", "settings": "settings", "setting": "settings", "workspace": "workspace", "window": "workspace", "eyes": "workspace"}
 
 
 def page(text: str):
     """The page the Monarch wants to see, '' to close it, or None."""
     t = plain(text)
-    if t in ("close", "close it", "close this", "close that", "go back", "hide it", "hide this", "show what you see", "show me what you see"):
+    if t in ("close", "close it", "close this", "close that", "go back", "hide it", "hide this"):
         return ""
+    if t in ("show what you see", "show me what you see", "what do you see", "what are you seeing"):
+        return "workspace"
     m = re.fullmatch(r"(?:open|show)(?: me)?(?: your| the| my| his)? (\w+)(?: page)?", t)
     return PAGES.get(m[1]) if m else None
 

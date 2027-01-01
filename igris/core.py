@@ -30,6 +30,9 @@ class Igris:
         self.ears = set()              # queues of the open windows (and later the voice)
         self.stopping = threading.Event()
         self.on_call = lambda: None    # opens the window when he must speak and none is open
+        self.on_page = lambda page: None  # brings the workspace to the front
+        self.fresh = False             # True when he started with something to say
+        self.name = self.settings()["me"]  # what he calls the Monarch
         self._n = 0
         back = paths.home() / "stay-awake"
         if back.exists():  # he was awake when he started again by himself
@@ -38,6 +41,7 @@ class Igris:
             self.tell(f"I am back, {self.me}. This is version {VERSION}.")
         for note in (self.mem.note, self._went_back()):
             if note:
+                self.fresh = True
                 self.tell(note)
 
     @staticmethod
@@ -57,11 +61,12 @@ class Igris:
 
     def set(self, **change):
         paths.write_json(paths.home() / "settings.json", {**self.settings(), **change})
+        self.name = self.settings()["me"]
         self.send("state")
 
     @property
     def me(self):
-        return self.settings()["me"]
+        return self.name
 
     # ---- telling the windows
     def listen(self):
@@ -80,6 +85,10 @@ class Igris:
         row = self.mem.say(kind, text)
         self.send("talk", row)
         return row
+
+    def hearing(self, text):
+        """The voice part can show words here while they are still being spoken."""
+        self.send("hearing", " ".join(str(text).split())[:300])
 
     def _mood(self, m):
         self.mood = m
@@ -111,7 +120,7 @@ class Igris:
             if self.new_version:
                 words.append(f"A newer version of me is ready, {self.new_version}. Say \"update yourself\" when you want it.")
             if not self.brain.ready():
-                words.append("I have no brain key yet, so I can only do simple things. Press Escape and add a free key under Brain.")
+                words.append("I have no brain key yet, so I can only do simple things. Say \"open brain\" and add a free key there.")
             return self.tell(" ".join(words))
 
     def rest(self):
@@ -160,7 +169,9 @@ class Igris:
             return self.tell(self.do(action, {}))
         page = simple.page(text)
         if page is not None:  # "show me your orders", "close it"
-            self.send("page", page)
+            self.send("page", "" if page == "workspace" else page)
+            if page:
+                self.on_page(page)
             return self.tell(f"Here {'are my' if page in ('orders', 'rules', 'settings') else 'is my'} {page}." if page else "Closed.")
         self._mood("thinking")
         try:

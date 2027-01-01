@@ -18,5 +18,7 @@ jobs:
       - name: Start him the way a person does
         shell: cmd
         run: call Igris.bat --no-window
+      - name: Use his bar on the desktop
+        run: python tests/desktop.py
       - name: Talk to the running Igris
         run: python tests/live.py

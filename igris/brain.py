@@ -163,7 +163,7 @@ class Brain:
         """One answer: {'content', 'tool_calls', ...}. Moves on to the next brain when one fails."""
         ready = self.ready()
         if not ready:
-            raise NoBrain("I have no brain key yet. Press Escape and add a free key under Brain, and then I can think and talk freely.")
+            raise NoBrain("I have no brain key yet. Say \"open brain\" and add a free key there, and then I can think and talk freely.")
         problems = []
         for b in ready:
             if self.rest_until.get(b["id"], 0) > time.time():

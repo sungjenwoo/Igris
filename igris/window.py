@@ -35,6 +35,40 @@ def show(url: str) -> None:
     webbrowser.open(url)
 
 
+def workspace(url: str, page="") -> None:
+    """Bring the workspace to the front, or open it when it is closed. page opens one of the rooms behind it."""
+    if not _front():
+        show(url + (f"#{page}" if page and page != "workspace" else ""))
+
+
+def _front() -> bool:
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes as w
+    user, found = ctypes.WinDLL("user32"), []
+    proc = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    user.EnumWindows.argtypes = [proc, w.LPARAM]
+    for f in (user.IsWindowVisible, user.IsIconic, user.SetForegroundWindow):
+        f.argtypes = [w.HWND]
+    user.ShowWindow.argtypes, user.GetWindowTextW.argtypes, user.GetClassNameW.argtypes = [w.HWND, ctypes.c_int], [w.HWND, w.LPWSTR, ctypes.c_int], [w.HWND, w.LPWSTR, ctypes.c_int]
+
+    def look(h, _):
+        a, b = ctypes.create_unicode_buffer(80), ctypes.create_unicode_buffer(80)
+        user.GetWindowTextW(h, a, 80)
+        user.GetClassNameW(h, b, 80)
+        if a.value in ("Igris", "Reminder from Igris") and b.value.startswith("Chrome_WidgetWin") and user.IsWindowVisible(h):
+            found.append(h)
+        return True
+    user.EnumWindows(proc(look), 0)
+    if not found:
+        return False
+    if user.IsIconic(found[0]):
+        user.ShowWindow(found[0], 9)
+    user.SetForegroundWindow(found[0])
+    return True
+
+
 def _quiet_python() -> str:
     p = Path(sys.executable)
     q = p.with_name("pythonw.exe")

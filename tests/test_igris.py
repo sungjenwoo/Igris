@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY"):
     os.environ.pop(k, None)
 
-from igris import core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
+from igris import bar, core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
 
 
 class Fake(ThreadingHTTPServer):
@@ -453,6 +453,96 @@ class Repair(Base):
         finally:
             if p.poll() is None:
                 p.kill()
+
+
+class DesktopBar(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        os.environ["IGRIS_HOME"] = self.home.name
+        self.me = core.Igris()
+        self.mind = bar.Mind(self.me, "Ctrl+Alt+I")
+
+    def tearDown(self):
+        self.me.mem.close()
+        self.home.cleanup()
+
+    def test_comes_on_arise_and_goes_on_rest(self):
+        m = self.mind
+        self.assertFalse(m.shown())
+        self.me.hear("Arise")
+        m.look()
+        self.assertTrue(m.shown())
+        self.assertIn("I am awake", m.model()["bubble"])
+        self.me.hear("rest")
+        m.look()
+        self.assertTrue(m.shown())  # his last words can still be read
+        m.look(time.time() + 60)
+        self.assertFalse(m.shown(time.time() + 60))
+
+    def test_shows_what_it_hears_then_the_answer(self):
+        self.me.wake()
+        self.me.hearing("what time")
+        self.mind.look()
+        self.assertEqual((self.mind.model()["hint"], self.mind.model()["mood"]), ("what time", "hearing"))
+        self.me.hear("what time is it")
+        self.mind.look()
+        self.assertIn("It is", self.mind.model()["bubble"])
+        self.assertFalse(self.mind.model()["heard"])
+
+    def test_yes_and_no(self):
+        self.me.wake()
+        self.me.hear("clear our talk")
+        self.mind.look()
+        self.assertTrue(self.mind.model()["ask"])
+        self.me.tell("It is 22:00.", "reminder")
+        self.mind.look()
+        self.assertFalse(self.mind.model()["ask"])  # the buttons never stand under other words
+        self.assertTrue(self.mind.chime)
+        self.mind.next()
+        self.assertTrue(self.mind.model()["ask"])
+        with mock.patch.object(self.mind, "later", lambda f, *a: f(*a)):
+            self.mind.answer(False)
+        self.assertIsNone(self.me.pending)
+
+    def test_typing(self):
+        n = self.mind.line
+        for c in "lock thee gate":
+            n.add(c)
+        n.go(9); n.back(); n.add("\ud83d"); n.add("\ude00")
+        self.assertEqual(n.text, "lock the\U0001F600 gate")
+        n.go(99); n.back(word=True)
+        self.assertEqual(n.text, "lock the\U0001F600")
+        n.add(" one\r\ntwo")
+        self.assertEqual(n.take(), "lock the\U0001F600 one  two")
+
+    def test_long_answers_come_in_pieces(self):
+        text = "This is one sentence of a long answer. " * 30
+        p = bar.parts(text)
+        self.assertGreater(len(p), 2)
+        self.assertTrue(all(len(x) <= 330 for x in p))
+        self.assertEqual(" ".join(p), text.strip())
+        self.assertEqual("".join(bar.parts("x" * 900)), "x" * 900)
+
+    def test_opens_the_workspace_only_when_asked(self):
+        seen = []
+        self.me.on_page = seen.append
+        self.me.wake()
+        for t in ("show me what you see", "open brain", "close it", "open the workspace"):
+            self.me.hear(t)
+        self.assertEqual(seen, ["workspace", "brain", "workspace"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows draws it")
+    def test_windows_can_draw_him(self):
+        import ctypes
+        from igris import paint
+        bits = ctypes.create_string_buffer(paint.W * paint.H * 4)
+        c = paint.Canvas(paint.Gdi(), bits, paint.W, paint.H, 1.0)
+        self.me.wake()
+        self.mind.look()
+        places = paint.paint(c, self.mind.model(), 1.0)
+        c.done()
+        self.assertIn("bubble", places)
+        self.assertGreater(sum(b > 0 for b in bits.raw[3::4]), 40000)
 
 
 if __name__ == "__main__":

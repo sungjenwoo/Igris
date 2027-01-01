@@ -7,16 +7,27 @@ Igris is the silent guard of your own home and area. This is the part that lives
 1. On this page, press **Code**, then **Download ZIP**.
 2. Right-click the ZIP and choose **Extract All**. Put the folder where it can stay, for example in Documents.
 3. Open the folder and double-click **Igris.bat**. If Windows shows a blue warning, press **More info**, then **Run anyway**.
-4. His window opens, and his visor is shut. Type `Arise` and press Enter. The visor opens.
-5. Press **Esc** and add a free key from Google Gemini, Groq or NVIDIA under **Brain**.
+4. His bar appears at the bottom of your desktop. Type `Arise` in it and press Enter. His eyes light up.
+5. Type `open brain` and add a free key from Google Gemini, Groq or NVIDIA.
 
 He needs Python 3.10 or newer. If it is missing, Igris.bat offers to install it. He needs no other packages. After the first start there is an Igris icon on your desktop.
+
+## On your desktop
+
+Igris is a steel visor with a red plume that floats over your other windows. He comes when he wakes and goes when he rests.
+
+- **Ctrl+Alt+I** wakes him and lets you type, whatever you are doing. His desktop icon shows him too.
+- **Esc** clears what you typed. Esc again lets him rest.
+- Drag him when he is in the way. Right-click him for his workspace or to switch him off.
+- What he says stands above the bar. Click it to see the next part or to close it. When he asks something, press **Yes** or **No**, or type it.
+
+His look is drawn in one file, [`igris/paint.py`](igris/paint.py), so an animated character can take its place later.
 
 ## His workspace
 
 The window is the inside of his helmet. While he rests, the visor is shut. When he wakes, it opens, and the whole window is kept for what he sees. His eyes (the camera) are not built yet, and the window says so.
 
-There is no chat and there are no buttons, because he is made to be used by voice. What he says appears as one line at the bottom. Until the voice is there, type anywhere and press Enter.
+Type `open the workspace` to see it. There is no chat and there are no buttons in it, because he is made to be used by voice.
 
 **Esc** opens the room behind, with his keys, memory, your orders, rules, repair and settings. Esc closes it again.
 
