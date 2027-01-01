@@ -1,11 +1,12 @@
 """How fast Igris is on this laptop. He measures every answer himself, so nobody has to believe a promise."""
+import logging
 import statistics
 import threading
 import time
 
 from . import paths
 
-KINDS = {"direct": "Clear orders", "ready": "Prepared answers", "tool": "My own tools", "talk": "Short talk", "web": "Questions for the internet", "hard": "Hard questions", "screen": "Work on your screen"}
+KINDS = {"direct": "Clear orders", "ready": "Prepared answers", "tool": "My own tools", "talk": "Short talk", "web": "Questions for the internet", "first": "First answer when you ask several things", "hard": "Hard questions", "screen": "Work on your screen"}
 
 
 class Speed:
@@ -18,7 +19,13 @@ class Speed:
 
     def add(self, kind, seconds):
         with self.lock:
+            self._keep(kind, seconds)
+
+    def _keep(self, kind, seconds):
+        try:
             paths.write_json(paths.home() / "speed.json", [*self._rows(), [kind, round(seconds, 2), int(time.time())]][-300:])
+        except OSError as e:  # a number that is lost must never cost the answer
+            logging.getLogger("igris").info("speed: not written down, %s", e)
 
     def table(self):
         """[(words, seconds in the middle, how often)], newest thirty of each kind."""

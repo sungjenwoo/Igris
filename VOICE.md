@@ -26,6 +26,7 @@ def mouth(igris):
 - `igris.hear("Arise")` brings his bar onto the desktop with his greeting. It does not take the keyboard away from what you are doing.
 - You can test without a microphone: type in his bar and press Enter. It goes through the same `igris.hear(text)`.
 - Everything can be reached by voice: "show me your orders", "open settings", "close it", "yes", "no", "rest", "check yourself", "update yourself".
+- When you ask several things at once, the answers that are ready early also come as `kind == "part"` with the words in `data`. The last `"talk"` then has `data["new"]`, which is only what was not shown yet. To speak as early as possible, say every part, and at the end say `data.get("new", data["text"])`. This is optional.
 - While you still listen, call `igris.hearing("open chr")` with the words so far. They appear live in his bar on the desktop. This is optional.
 - `igris.awake` is True after Arise and False while he rests.
 - Do not listen while he is speaking, or he will hear himself.

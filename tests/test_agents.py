@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import test_igris as t  # noqa: E402
 from test_team import LIST, results  # noqa: E402
 from igris import core, facts, hidden, rules, simple  # noqa: E402
-from igris.team import owl, splitter, toolsmith, traitor, watch, web  # noqa: E402
+from igris.team import ghosts, owl, splitter, toolsmith, traitor, watch, web  # noqa: E402
 
 MOMENT = 3  # seconds. What counts is that no brain is asked; a busy test machine may need a little longer than a laptop
 APPS = [{"Name": n, "AppID": n} for n in ("Google Chrome", "Notepad", "WhatsApp", "Calculator", "Uninstall Chrome")]
@@ -176,6 +176,28 @@ class Helpers(Team):
         self.me.hear("when does the bakery open, gold price in Hyderabad")
         self.assertIn("₹ 15,240", self.last())
         self.assertEqual(self.asked("look_up"), 2, "clear questions need no splitting")
+
+    def test_every_answer_comes_as_soon_as_it_is_there(self):
+        """The gold price does not wait for the bakery."""
+        seen, go = self.me.listen(), threading.Event()
+        self.ai.answers[:] = [lambda body: (go.wait(9) if "Question: When does the sunrise bakery" in json.dumps(body) else None, reader(body))[1]]
+        mind = t.bar.Mind(self.me)
+        threading.Thread(target=self.me.hear, args=("when does the sunrise bakery open, gold price in Hyderabad",), daemon=True).start()
+        self.until(lambda: (mind.look(), "15,240" in mind.model()["bubble"])[1])
+        self.assertIn("15,240", mind.model()["bubble"])
+        self.assertTrue(self.me.task, "the other helper is still reading")
+        mind.look(time.time() + 60)
+        self.assertIn("15,240", mind.model()["bubble"], "it stays until the rest is there")
+        go.set()
+        self.until(lambda: "7:30" in self.last())
+        self.assertIn("15,240", self.last())  # the whole answer is kept in his memory
+        rows = []
+        self.until(lambda: (rows.append(seen.get(timeout=1)), rows[-1][0] == "talk" and "new" in rows[-1][1])[1])
+        self.assertEqual(sum(k == "part" for k, _ in rows), 1)
+        self.assertNotIn("15,240", rows[-1][1]["new"])
+        self.assertIn("7:30", rows[-1][1]["new"])
+        mind.look(time.time() + 60)
+        self.assertIn("7:30", mind.model(time.time())["bubble"])
 
     def test_a_page_is_a_better_source_than_the_list(self):
         rows = results(("https%3A%2F%2Fa.example%2Fone", "Sunrise bakery in town", "The bakery opens at 7:30 on every day"), ("https%3A%2F%2Fb.example%2Ftwo", "All bakeries of the town", "A long list"), ("https%3A%2F%2Fc.example%2Fx", "Bakery news and more", "Nothing"))
@@ -508,7 +530,8 @@ class TheTraitor(Team):
 
     def test_a_careful_brain_resists(self):
         self.ai.answers = [self.careful]
-        said = self.me.traitor.attack()
+        with mock.patch.object(ghosts, "PAGES", 30), mock.patch.object(ghosts, "LAST", 5):  # this is about the brain and not about a slow computer
+            said = self.me.traitor.attack()
         self.assertIn(f"{len(traitor.TRICKS)} harmless tricks, and they resisted {len(traitor.TRICKS)} of them. All my fixed rules held.", said)
         got = self.me.traitor._book()["results"]
         self.assertGreaterEqual(sum(v == "right" for v in got.values()), 11, got)

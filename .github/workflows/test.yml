@@ -24,5 +24,11 @@ jobs:
         run: python tests/desktop.py
       - name: Talk to the running Igris
         run: python tests/live.py
+      - name: His log, when something went wrong
+        if: failure()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\Igris\igris.log" -Tail 80 -ErrorAction SilentlyContinue
       - name: Let him use the laptop
         run: python tests/laptop.py
+      - name: Work beside a person who uses the mouse and keyboard
+        run: python tests/together.py

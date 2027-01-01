@@ -241,7 +241,22 @@ def run(me, jobs, msgs=(), web=False, links=None):
         except rules.Refused as e:
             out[i]["text"] = str(e)
 
+    done, turn = [], threading.Lock()
+    again = any(a is None or a.get("then") == "go_on" or n == "search_memory" for n, a in jobs)  # the brain puts these answers together later
+
+    def ready(i, text):
+        """This answer is there. When others still take time and no job has to go through the brain again, it is shown now."""
+        with turn:
+            done.append(i)
+            if len(done) < len(side) + len(look) and not again:
+                me.show_early(text)
+
     def do(i):
+        work_on(i)
+        if i in side:
+            ready(i, "" if out[i]["more"] else out[i]["text"])
+
+    def work_on(i):
         name, args = jobs[i]
         try:
             if name == "think_hard":
@@ -263,7 +278,7 @@ def run(me, jobs, msgs=(), web=False, links=None):
             out[i]["text"] = "One part did not work, because something went wrong inside me."
 
     def find():
-        for i, got in zip(look, me.look_up([jobs[i][1] for i in look])):
+        for i, got in zip(look, me.look_up([jobs[i][1] for i in look], lambda n, said: ready(look[n], said))):
             links.update(got["links"])
             out[i].update(text=got["said"], web=True, more=jobs[i][1].get("then") == "go_on")
 
