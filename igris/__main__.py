@@ -7,7 +7,7 @@ import threading
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, bar, paths, window
+from . import VERSION, bar, hands, paths, window
 
 
 def running():
@@ -79,6 +79,8 @@ def main() -> int:
     threading.Thread(target=door.serve_forever, daemon=True).start()
     threading.Thread(target=me.run, daemon=True).start()
     threading.Thread(target=window.desktop_icon, daemon=True).start()
+    if hands.ready():
+        threading.Thread(target=hands.know_apps, daemon=True).start()
     if (Path(__file__).parent / "voice.py").exists():  # the voice part, see VOICE.md
         try:
             importlib.import_module("igris.voice").start(me)

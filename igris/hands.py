@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import paths
 
-WIDE = 1440  # the picture for the brain is made this wide at most
+WIDE = 1280  # the picture for the brain is made this wide at most
 
 
 def ready():
@@ -20,17 +20,25 @@ def open_page(url: str) -> None:
     os.startfile(url)
 
 
-def open_app(name: str) -> str:
-    """Start an app from the Start menu. Returns its real name, or '' when there is none."""
+_apps = []
+
+
+def know_apps() -> list:
+    """Read the list of apps from the Start menu. It takes a second or two, so it is done once and kept."""
     exe = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     t = subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command",
                         "[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json -Compress @(Get-StartApps | Select-Object Name,AppID)"],
                        capture_output=True, timeout=40, stdin=subprocess.DEVNULL, creationflags=0x08000000)
     try:
-        apps = json.loads(t.stdout.decode("utf-8", "replace") or "[]")
+        _apps[:] = json.loads(t.stdout.decode("utf-8", "replace") or "[]")
     except ValueError:
-        return ""
-    found = best_app(name, apps)
+        pass
+    return _apps
+
+
+def open_app(name: str) -> str:
+    """Start an app from the Start menu. Returns its real name, or '' when there is none."""
+    found = best_app(name, _apps) or best_app(name, know_apps())
     if not found:
         return ""
     subprocess.Popen([str(Path(os.environ.get("SystemRoot") or r"C:\Windows") / "explorer.exe"), "shell:AppsFolder\\" + found["AppID"]])
@@ -71,7 +79,8 @@ if sys.platform == "win32":
                     ("ext", w.WORD), ("defext", w.LPCWSTR), ("data", V), ("hook", V), ("tmpl", V), ("res", V), ("res2", w.DWORD), ("flags2", w.DWORD)]
 
     for lib, name, back, args in ((U, "GetDC", V, [V]), (U, "ReleaseDC", I, [V, V]), (G, "CreateCompatibleDC", V, [V]), (G, "CreateCompatibleBitmap", V, [V, I, I]),
-                                  (G, "SelectObject", V, [V, V]), (G, "DeleteObject", I, [V]), (G, "DeleteDC", I, [V]),
+                                  (G, "SelectObject", V, [V, V]), (G, "DeleteObject", I, [V]), (G, "DeleteDC", I, [V]), (G, "SetStretchBltMode", I, [V, I]), (G, "GetBitmapBits", w.LONG, [V, w.LONG, V]),
+                                  (G, "StretchBlt", I, [V, I, I, I, I, V, I, I, I, I, w.DWORD]),
                                   (G, "BitBlt", I, [V, I, I, I, I, V, I, I, w.DWORD]), (U, "SendInput", w.UINT, [w.UINT, V, I]),
                                   (U, "GetForegroundWindow", w.HWND, []), (U, "GetWindowTextW", I, [w.HWND, w.LPWSTR, I]), (U, "GetClassNameW", I, [w.HWND, w.LPWSTR, I]),
                                   (U, "GetGUIThreadInfo", I, [w.DWORD, V]), (U, "GetWindowLongW", w.LONG, [w.HWND, I]),
@@ -139,12 +148,55 @@ if sys.platform == "win32":
     class Hands:
         def __init__(self):
             self.gdi, self.at, self.last = None, None, {"name": "", "secret": False}
+            self.small, self.woken = b"", set()
 
         def begin(self):
             _aware()
             ctypes.WinDLL("ole32").CoInitializeEx(None, 2)
             self.gdi = self.gdi or paint.Gdi()
             self.at = self._mouse()
+
+        def rest(self):
+            self.at = self._mouse()
+
+        def _tiny(self) -> bytes:
+            """The screen as 96 x 54 grey dots, enough to see that something changed."""
+            sw, sh = self.size()
+            screen = U.GetDC(None)
+            dc, bmp = G.CreateCompatibleDC(screen), G.CreateCompatibleBitmap(screen, 96, 54)
+            old = G.SelectObject(dc, bmp)
+            try:
+                G.SetStretchBltMode(dc, 4)
+                G.StretchBlt(dc, 0, 0, 96, 54, screen, 0, 0, sw, sh, 0x00CC0020)
+                buf = ctypes.create_string_buffer(96 * 54 * 4)
+                G.GetBitmapBits(bmp, len(buf), buf)
+                return buf.raw[1::4]
+            finally:
+                G.SelectObject(dc, old)
+                G.DeleteObject(bmp)
+                G.DeleteDC(dc)
+                U.ReleaseDC(None, screen)
+
+        @staticmethod
+        def _same(a, b):
+            return len(a) == len(b) and sum(abs(x - y) > 6 for x, y in zip(a, b)) < 4
+
+        def mark(self):
+            """Remember the screen as it is before a step."""
+            self.small = self._tiny()
+
+        def settle(self, halt, most) -> bool:
+            """Wait only as long as the screen needs: until it has changed and then stands still. Returns whether it changed."""
+            end, last, calm, changed = time.time() + most, self.small, 0, False
+            need = 3 if most < 2 else 4 if most < 6 else 7  # a new page is often empty for a moment
+            while time.time() < end and not halt.wait(.1):
+                now = self._tiny()
+                changed = changed or not self._same(now, self.small)
+                calm = calm + 1 if self._same(now, last) else 0
+                last = now
+                if calm >= need and (changed or end - time.time() < most * .5):
+                    break
+            return changed
 
         @staticmethod
         def _mouse():
@@ -191,7 +243,8 @@ if sys.platform == "win32":
         def under(self, x, y) -> dict:
             """The real name of the thing at this point, and whether it is a password field."""
             out = {"name": "", "secret": False}
-            for turn in range(2):  # a browser wakes this up on the first question
+            front = U.GetForegroundWindow()
+            for turn in range(1 if front in self.woken else 2):  # a browser wakes this up on the first question
                 obj, child = V(), Variant()
                 if A.AccessibleObjectFromPoint(w.POINT(x, y), ctypes.byref(obj), ctypes.byref(child)) or not obj:
                     break
@@ -205,8 +258,9 @@ if sys.platform == "win32":
                 if ctypes.WINFUNCTYPE(ctypes.c_long, V, Variant, ctypes.POINTER(Variant))(table[14])(obj, child, ctypes.byref(state)) == 0 and state.vt == 3:
                     out["secret"] = bool(state.v & 0x20000000)
                 ctypes.WINFUNCTYPE(ctypes.c_ulong, V)(table[2])(obj)
-                if not turn:
-                    time.sleep(.25)
+                if not turn and front not in self.woken:
+                    time.sleep(.2)
+            self.woken.add(front)
             self.last = out
             return out
 
@@ -224,7 +278,7 @@ if sys.platform == "win32":
 
         def click(self, x, y, kind):
             U.SetCursorPos(x, y)
-            time.sleep(.12)
+            time.sleep(.04)
             down, up = (8, 16) if kind == "right_click" else (2, 4)
             for _ in range(2 if kind == "double_click" else 1):
                 U.mouse_event(down, 0, 0, 0, 0)
@@ -244,7 +298,8 @@ if sys.platform == "win32":
             for i in range(0, len(units), 2):
                 c = units[i] | units[i + 1] << 8
                 self._send((0, c, 4), (0, c, 6))
-                time.sleep(.008)
+                if i % 24 == 22:
+                    time.sleep(.01)
 
         def key(self, name):
             codes = [CODES[k] for k in name.split("+")]
@@ -256,7 +311,7 @@ if sys.platform == "win32":
                 self.at = at
             for _ in range(5):
                 U.mouse_event(0x800, 0, 0, w.DWORD(-120 if down else 120), 0)
-                time.sleep(.04)
+                time.sleep(.015)
 
         def page(self, url):
             self.last = {"name": "", "secret": False}

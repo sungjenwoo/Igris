@@ -12,9 +12,10 @@ from . import keybox, paths
 BRAINS = [
     {"id": "gemini", "name": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
      "like": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "also": r"^gemini-[\d.]+-flash(-lite)?$", "sees": r"^gemini-",
+     "quick": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "think": ["minimal", "low", ""],
      "get": "https://aistudio.google.com/apikey"},
     {"id": "groq", "name": "Groq", "url": "https://api.groq.com/openai/v1",
-     "like": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"], "also": r"^(openai/gpt-oss-\d+b|llama-|qwen/)", "sees": r"^qwen/qwen3\.[6-9]-\d+b$",
+     "like": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"], "also": r"^(openai/gpt-oss-\d+b|llama-|qwen/)", "sees": r"^qwen/qwen3\.[6-9]-\d+b$", "think": ["none", "low", ""],
      "get": "https://console.groq.com/keys"},
     {"id": "nvidia", "name": "NVIDIA", "url": "https://integrate.api.nvidia.com/v1",
      "like": ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b", "minimaxai/minimax-m3.1-flash", "poolside/laguna-xs-2.1"],
@@ -49,7 +50,7 @@ TOOLS = [
     tool("find_place", "Trace the location of a place, address or area: opens it on the map. Never for where a person is or lives.", ["place"], place=S),
     tool("find_my_device", "Open the page that shows where the Monarch's own lost phone, tablet, watch or earbuds are.", ["kind"], kind={"type": "string", "enum": ["android", "iphone"]}),
     tool("photo_place", "Find out where a photo was taken. A window opens in which the Monarch chooses the photo."),
-    tool("use_laptop", "Do a longer task on the laptop's screen yourself: look, click, type and read, step by step, up to 15 steps. Only when the tools above are not enough. The Monarch is asked for a yes first.",
+    tool("use_laptop", "Do a longer task on the laptop's screen yourself: look, click, type and read, step by step. Only when the tools above are not enough. The Monarch is asked for a yes first.",
          ["task"], task={"type": "string", "description": "The whole task in clear words, with everything you need to know for it."}),
     tool("rest", "Go to sleep until the Monarch says Arise. Only when the Monarch asks for it."),
 ]
@@ -76,9 +77,9 @@ class NoBrain(Exception):
 
 
 class _Fail(Exception):
-    def __init__(self, why, wait=30.0, model=False):
+    def __init__(self, why, wait=30.0, model=False, full=False):
         super().__init__(why)
-        self.wait, self.model = wait, model
+        self.wait, self.model, self.full = wait, model, full
 
 
 class Brain:
@@ -87,6 +88,8 @@ class Brain:
         self.why = {}          # brain id -> last problem
         self.models = {}       # brain id -> model that is in use
         self.bad = set()       # models that did not work
+        self.tired = {}        # model that looks at pictures -> time when its free limit is open again
+        self.effort = {}       # model -> how many of the thinking levels it refused
         self.last = ""
 
     def key(self, b):
@@ -110,9 +113,11 @@ class Brain:
                     wait = min(float(e.headers.get("Retry-After") or 60), 3600)
                 except ValueError:
                     wait = 60
-                raise _Fail("the free limit is used up for now", wait)
+                raise _Fail("the free limit is used up for now", wait, full=True)
             if e.code in (400, 404, 410, 422) and body:
-                raise _Fail(f"the model {body['model']} did not work", 0, model=True)
+                f = _Fail(f"the model {body['model']} did not work", 0, model=True)
+                f.word = e.code in (400, 422)
+                raise f
             raise _Fail(f"the server had a problem ({e.code})", 30)
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             slow = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
@@ -124,16 +129,18 @@ class Brain:
         ids = [m["id"].removeprefix("models/") for m in self._ask(b, "/models", timeout=12).get("data", []) if isinstance(m, dict) and m.get("id")]
         return ids
 
-    def _pick_eyes(self, b):
-        """A model that can look at pictures."""
-        known = self.models.get(b["id"] + " eyes")
-        if known and known not in self.bad:
+    def _pick_eyes(self, b, strong=False):
+        """A model that can look at pictures. The quick one for normal steps, the strong one when he is stuck."""
+        place, now = b["id"] + (" strong eyes" if strong else " eyes"), time.time()
+        out = lambda m: m in self.bad or self.tired.get(m, 0) > now
+        known = self.models.get(place)
+        if known and not out(known):
             return known
-        good = [m for m in self._list(b) if re.search(b["sees"], m) and m not in self.bad]
-        good = [m for m in b["like"] if m in good] + sorted((m for m in good if re.search(b["also"], m)), reverse=True)
+        good = [m for m in self._list(b) if re.search(b["sees"], m) and not out(m)]
+        good = [m for m in ([] if strong else b.get("quick", [])) + b["like"] if m in good] + sorted((m for m in good if re.search(b["also"], m)), reverse=True)
         if not good:
-            raise _Fail("it has no model that can look at pictures", 0)
-        self.models[b["id"] + " eyes"] = good[0]
+            raise _Fail("the free limit is used up for now" if any(t > now for t in self.tired.values()) else "it has no model that can look at pictures", 0)
+        self.models[place] = good[0]
         return good[0]
 
     def eyes(self):
@@ -182,7 +189,18 @@ class Brain:
                 self.bad.add(model)
         return self.why[bid]
 
-    def ask(self, messages, tools=TOOLS, see=False):
+    def _quick(self, b, body, careful):
+        """Ask with little thinking, which is much faster. A model that does not know the word is asked with the next one."""
+        levels = b.get("think", [""])
+        for i in range(max(self.effort.get(body["model"], 0), 1 if careful and len(levels) > 1 else 0), len(levels)):
+            try:
+                return self._ask(b, "/chat/completions", {**body, **({"reasoning_effort": levels[i]} if levels[i] else {})})
+            except _Fail as e:
+                if not getattr(e, "word", False) or i == len(levels) - 1:
+                    raise
+                self.effort[body["model"]] = i + 1
+
+    def ask(self, messages, tools=TOOLS, see=False, strong=False):
         """One answer: {'content', 'tool_calls', ...}. Moves on to the next brain when one fails."""
         ready = self.ready()
         if see:
@@ -198,9 +216,9 @@ class Brain:
                 continue
             for _ in range(3):  # a second and third model, when the first has been taken away
                 try:
-                    model = self._pick_eyes(b) if see else self._pick(b)
-                    out = self._ask(b, "/chat/completions", {"model": model, "messages": [_clean(m, b["id"]) for m in messages],
-                                                             **({"tools": tools} if tools else {}), "temperature": 0.2 if see else 0.6})
+                    model = self._pick_eyes(b, strong) if see else self._pick(b)
+                    out = self._quick(b, {"model": model, "messages": [_clean(m, b["id"]) for m in messages],
+                                          **({"tools": tools} if tools else {}), "temperature": 0.2 if see else 0.6}, strong or not see)
                     try:
                         msg = out["choices"][0]["message"]
                     except (KeyError, IndexError, TypeError):
@@ -214,6 +232,9 @@ class Brain:
                     self.why[b["id"]] = str(e)
                     if e.model:
                         self.bad.add(model)
+                        continue
+                    if e.full and see:  # each model has its own free limit, so another one may still answer
+                        self.tired[model] = time.time() + max(e.wait, 20)
                         continue
                     if e.wait:
                         self.rest_until[b["id"]] = time.time() + e.wait

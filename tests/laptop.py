@@ -86,6 +86,10 @@ def work(*steps, yes=None, after=None):
 text, secret, send = at(200, 30), at(200, 80), at(80, 140)
 said = work(t.step("click", target="field", **text), t.step("type", "Golconda Fort \u0928\u092e\u0938\u094d\u0924\u0947"), t.step("done", "typed"))
 check("he clicks and types in another window", said == "typed" and out.read_text(encoding="utf-8") == "Golconda Fort \u0928\u092e\u0938\u094d\u0924\u0947")
+began = time.time()
+said = work(t.steps(t.one("click", target="field", **text), t.one("key", "end"), t.one("type", "Charminar Hyderabad")), t.step("done", "quick"))
+took = time.time() - began
+check(f"two looks and four steps took {took:.1f} s without the thinking", said == "quick" and "Charminar Hyderabad" in out.read_text(encoding="utf-8") and took < 5)
 said = work(t.step("click", target="field", **secret), t.step("type", "tiger"))
 check("he never types into a password field: " + said, "password" in said)
 said = work(t.step("click", target="arrow", **send), yes=False)

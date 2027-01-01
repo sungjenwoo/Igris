@@ -57,7 +57,7 @@ He cannot see your home, hear, speak aloud or fly yet, and he says so.
 | `Where was this photo taken?` | You choose the photo. If the camera wrote the position into it, the exact place opens on the map. If not, his brain looks for signs and landmarks and makes a guess, and he says that it is a guess. Photos sent through WhatsApp have lost their position. |
 | `Find my phone` | Google's Find Hub opens (or Apple's page for an iPhone). You sign in there yourself. |
 | `Open Chrome` | He opens the app. |
-| `On my laptop, find the three nearest police stations and tell me their names` | He looks at the screen, clicks, types and reads, one step at a time, up to 15 steps. |
+| `On my laptop, find the three nearest police stations and tell me their names` | He looks at the screen, clicks, types and reads, until it is done. He may look up to 15 times. |
 
 For tasks on the screen he first asks for your yes. Then pictures of your screen go to Google Gemini or Groq while he works, so close private things first. **Esc**, `stop` or moving the mouse stops him. He asks again before he presses things like Send, Delete, Install or Sign in. He never pays, never types passwords, and stays away from bank, wallet, password and command windows.
 

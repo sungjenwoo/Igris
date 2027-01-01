@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY"):
     os.environ.pop(k, None)
 
-from igris import bar, core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
+from igris import bar, brain, core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
 
 
 class Fake(ThreadingHTTPServer):
@@ -561,10 +561,15 @@ class FakeHands:
     def key(self, k): self.did.append(("key", k))
     def scroll(self, down, at): self.did.append(("scroll", down))
     def page(self, u): self.did.append(("page", u))
+    def rest(self): pass
+    def mark(self): pass
+    def settle(self, halt, most): return True
     def app(self, n): self.did.append(("app", n)); return "opened " + n
 
 
-def step(do, text="", x=500, y=500, target="", label="Working"): return calls("step", do=do, text=text, x=x, y=y, target=target, label=label)
+def one(do, text="", x=500, y=500, target="", label="Working"): return dict(do=do, text=text, x=x, y=y, target=target, label=label)
+def step(*a, **k): return calls("steps", steps=[one(*a, **k)])
+def steps(*rows): return calls("steps", steps=list(rows))
 
 
 class ScreenAgent(Base):
@@ -602,6 +607,42 @@ class ScreenAgent(Base):
         sent = f.seen[-1]["messages"][0]["content"]
         self.assertTrue(sent[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
         self.assertIn("4. key Enter", sent[0]["text"])
+
+    def test_several_steps_from_one_look(self):
+        h = FakeHands(names=["Search"])
+        f = self.work(h, steps(one("click", target="Search"), one("type", "Golconda Fort"), one("key", "enter")), step("done", "Found."))
+        self.assertEqual([d[0] for d in h.did], ["click", "type", "key"])
+        self.assertEqual(len(f.seen), 2)
+        h = FakeHands()
+        self.work(h, steps(one("open_page", "https://example.com"), one("click", target="Map")), step("done", "Open."))
+        self.assertEqual(h.did, [("page", "https://example.com")])  # a new page is looked at before anything is pressed in it
+
+    def test_a_rule_stops_the_rest_of_the_list(self):
+        h = FakeHands(names=["Box"])
+        self.work(h, steps(one("click", target="Box"), one("type", "my pin is 4321"), one("key", "enter")))
+        self.assertEqual([d[0] for d in h.did], ["click"])
+
+    def test_quick_brain_first_strong_brain_when_stuck(self):
+        quick, good = "gemini-3.5-flash-lite", "gemini-3.8-flash"
+        f = self.brain("gemini", step("stuck", "I see no map."), step("done", "Here it is."), models=(good, quick))
+        a = core.agent.Agent(self.me, "x", FakeHands())
+        a.hands.begin()
+        self.assertEqual(a._work(), "Here it is.")
+        self.assertEqual([(s["model"], s["reasoning_effort"]) for s in f.seen], [(quick, "minimal"), (good, "low")])
+
+    def test_a_thinking_word_that_is_not_known(self):
+        b, asked = self.me.brain, []
+        def ask(b_, path, body=None, timeout=40):
+            asked.append(body.get("reasoning_effort"))
+            if len(asked) == 1:
+                e = brain._Fail("x", 0, model=True); e.word = True
+                raise e
+            return {}
+        with mock.patch.object(b, "_ask", ask):
+            g = next(x for x in brain.BRAINS if x["id"] == "gemini")
+            b._quick(g, {"model": "m"}, False)
+            b._quick(g, {"model": "m"}, False)
+        self.assertEqual(asked, ["minimal", "low", "low"])
 
     def test_it_asks_before_sending_and_keeps_to_a_no(self):
         h = FakeHands(names=["Send"])
