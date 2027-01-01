@@ -3,7 +3,6 @@ import hmac
 import json
 import logging
 import queue
-import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,7 +11,6 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import keybox, window
 
-DESIGN = {"css": "text/css", "svg": "image/svg+xml", "png": "image/png", "webp": "image/webp", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "woff2": "font/woff2", "ttf": "font/ttf"}
 log = logging.getLogger("igris")
 UI = Path(__file__).parent / "ui"
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css"), "/igris.svg": ("igris.svg", "image/svg+xml")}
@@ -72,11 +70,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in PAGES:
             name, kind = PAGES[u.path]
             return self._send(200, (UI / name).read_bytes(), kind)
-        m = re.fullmatch(r"/design/([\w-]+\.(\w+))", u.path)
-        if m and m[2].lower() in DESIGN and (window.design() / m[1]).is_file():
-            return self._send(200, (window.design() / m[1]).read_bytes(), DESIGN[m[2].lower()])
         if u.path == "/api/state":
-            return self._json({**self.server.igris.state(), "talk": self.server.igris.mem.talk(), "autostart": window.autostart(), "face": window.face()})
+            return self._json({**self.server.igris.state(), "talk": self.server.igris.mem.talk(), "autostart": window.autostart()})
         if u.path == "/api/events":
             return self._events()
         self._send(404)
@@ -110,16 +105,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = self.headers.get("Origin")
         size = int(self.headers.get("Content-Length") or 0)
-        picture = self.path == "/api/face"
-        ok = (self._known() and size <= (12_000_000 if picture else 100_000)
-              and self.headers.get("Content-Type", "").startswith("application/octet-stream" if picture else "application/json")
+        ok = (self._known() and size <= 100_000 and self.headers.get("Content-Type", "").startswith("application/json")
               and origin in (None, f"http://127.0.0.1:{self.server.port}", f"http://localhost:{self.server.port}"))
         if not ok:
             self.close_connection = True
             return self._send(403)
         try:
-            if picture:
-                return self._json({"face": window.put_face(self.rfile.read(size))})
             a = json.loads(self.rfile.read(size) or b"{}")
             self._json(self._act(self.path, a) or {"ok": True})
         except (KeyError, TypeError, ValueError) as e:
@@ -167,16 +158,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not name:
                     raise ValueError("Please write what I should call you.")
                 me.set(me=name)
-            if "look" in a:
-                me.set(look={**me.settings()["look"], **{k: str(v).lower() for k, v in dict(a["look"]).items()}} if a["look"] else {})
             if "autostart" in a:
                 window.set_autostart(a["autostart"] is True)
-        elif path == "/api/design":
-            later(window.open_design)
-            return {"folder": window.real_design()}
-        elif path == "/api/first_look":
-            window.drop_face()
-            me.set(look={})
         elif path == "/api/icon":
             return {"text": window.desktop_icon()}
         elif path == "/api/quit":

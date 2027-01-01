@@ -20,6 +20,7 @@ class Igris:
         self.mem = Memory()
         self.brain = Brain()
         self.awake = False
+        self.voice = False             # True when the voice part runs
         self.mood = "resting"          # resting, calm, thinking
         self.pending = None            # {id, action, args, ask, until}
         self.health = []
@@ -52,9 +53,7 @@ class Igris:
     def settings(self):
         s = paths.read_json(paths.home() / "settings.json", {})
         s = s if isinstance(s, dict) else {}
-        return {"me": str(s.get("me") or "Monarch"), "models": s.get("models") if isinstance(s.get("models"), dict) else {},
-                "look": {k: v for k, v in s["look"].items() if k in ("side", "red") and re.fullmatch(r"#[0-9a-f]{6}", str(v))}
-                if isinstance(s.get("look"), dict) else {}}
+        return {"me": str(s.get("me") or "Monarch"), "models": s.get("models") if isinstance(s.get("models"), dict) else {}}
 
     def set(self, **change):
         paths.write_json(paths.home() / "settings.json", {**self.settings(), **change})
@@ -90,7 +89,7 @@ class Igris:
         p = self.pending
         if p and p["until"] < time.time():
             p = self.pending = None
-        return {"awake": self.awake, "mood": self.mood, "version": VERSION, "me": self.me, "look": self.settings()["look"], "new_version": self.new_version,
+        return {"awake": self.awake, "mood": self.mood, "version": VERSION, "me": self.me, "voice": self.voice, "new_version": self.new_version,
                 "facts": self.mem.facts(), "orders": self.mem.orders(), "rules": rules.RULES, "brains": self.brain.status(),
                 "last_brain": self.brain.last, "health": self.health, "pending": {"id": p["id"], "ask": p["ask"]} if p else None}
 
@@ -112,7 +111,7 @@ class Igris:
             if self.new_version:
                 words.append(f"A newer version of me is ready, {self.new_version}. Say \"update yourself\" when you want it.")
             if not self.brain.ready():
-                words.append("I have no brain key yet, so I can only do simple things. You can add a free key on the Brain page.")
+                words.append("I have no brain key yet, so I can only do simple things. Press Escape and add a free key under Brain.")
             return self.tell(" ".join(words))
 
     def rest(self):
@@ -159,6 +158,10 @@ class Igris:
             self._mood("thinking")
             action = {"check": "check_self", "repair": "repair_self", "update": "install_update", "clear": "clear_talk"}.get(what, what)
             return self.tell(self.do(action, {}))
+        page = simple.page(text)
+        if page is not None:  # "show me your orders", "close it"
+            self.send("page", page)
+            return self.tell(f"Here {'are my' if page in ('orders', 'rules', 'settings') else 'is my'} {page}." if page else "Closed.")
         self._mood("thinking")
         try:
             self.tell(self._think(text))

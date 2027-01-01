@@ -69,6 +69,7 @@ def main() -> int:
     if (Path(__file__).parent / "voice.py").exists():  # the voice part, see VOICE.md
         try:
             importlib.import_module("igris.voice").start(me)
+            me.voice = True
         except Exception:
             log.exception("the voice part did not start")
             me.tell("My voice part did not start. The reason is in igris.log.")

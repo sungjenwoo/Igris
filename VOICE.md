@@ -22,6 +22,9 @@ def mouth(igris):
             ...               # say data["text"] aloud
 ```
 
+- When your file loads without an error, the visor says "Say Arise" in place of "Type Arise".
+- You can test without a microphone: type anywhere in the window and press Enter. It goes through the same `igris.hear(text)`.
+- Everything can be reached by voice: "show me your orders", "open settings", "close it", "yes", "no", "rest", "check yourself", "update yourself".
 - `igris.awake` is True after Arise and False while he rests.
 - `mouth` counts as an open window, so a reminder will no longer open the window by itself.
 - Do not listen while he is speaking, or he will hear himself.

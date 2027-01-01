@@ -1,69 +1,59 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Igris</title><link rel="icon" href="/igris.svg"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/design/my.css"></head>
+<title>Igris</title><link rel="icon" href="/igris.svg"><link rel="stylesheet" href="/app.css"></head>
 <body data-mood="resting">
-<aside>
-  <div id="helm" aria-hidden="true"></div>
-  <div class="who"><h1>Igris</h1><p id="mood" role="status">Looking for Igris</p></div>
-  <button id="wake" class="main">Arise</button>
-</aside>
-<main>
-  <nav aria-label="Pages">
-    <button data-page="talk">Talk</button><button data-page="memory">Memory</button><button data-page="orders">Orders</button>
-    <button data-page="rules">Rules</button><button data-page="health">Repair</button><button data-page="brain">Brain</button><button data-page="more">Settings</button>
-  </nav>
+<!-- You are inside his helmet. The visor is shut while he rests. It opens when he wakes, and you see what he sees. -->
+<div id="view"><p id="blind">My eyes are not connected yet.<br>What I see will fill this window.</p></div>
+<div id="glow"></div>
+<svg id="brow" class="plate" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c0e12"/><stop offset=".7" stop-color="#1d222a"/><stop offset="1" stop-color="#39414e"/></linearGradient>
+  <linearGradient id="r" x1="0" x2="1"><stop offset="0" stop-color="#566173"/><stop offset=".48" stop-color="#8a96a8"/><stop offset=".52" stop-color="#2a303a"/><stop offset="1" stop-color="#15181e"/></linearGradient></defs>
+  <path fill="url(#a)" d="M0-900H1600V470L1180 498 900 556 800 600 700 556 420 498 0 470z"/>
+  <path fill="#0a0c0f" opacity=".45" d="M0-900H1600V392L1150 424 870 470 800 486 730 470 450 424 0 392z"/>
+  <path fill="url(#r)" d="M772-900h56l14 1440-42 60-42-60z"/>
+  <path class="edge" d="M0 470l420 28 280 58 100 44 100-44 280-58 420-28"/>
+</svg>
+<svg id="chin" class="plate" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+  <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#434c5a"/><stop offset=".25" stop-color="#20252d"/><stop offset="1" stop-color="#0b0d11"/></linearGradient></defs>
+  <path fill="url(#b)" d="M0 1700H1600V20L1180 66 960 120 800 150 640 120 420 66 0 20z"/>
+  <path fill="#0a0c0f" opacity=".5" d="M800 150l160-30 220-54 420-46v1680H800z"/>
+  <g fill="#050608"><path d="M560 250l170 46v26L560 280zM590 336l140 38v26l-140-34zM620 422l110 30v26l-110-26zM1040 250l-170 46v26l170-42zM1010 336l-140 38v26l140-34zM980 422l-110 30v26l110-26z"/></g>
+  <path class="edge" d="M0 20l420 46 220 54 160 30 160-30 220-54 420-46"/>
+</svg>
 
-  <section id="talk">
-    <div id="log" role="log" aria-live="polite"></div>
-    <div id="ask" hidden><p></p><div><button class="main" id="yes">Yes</button><button id="no">No</button></div></div>
-    <form id="say"><input id="words" autocomplete="off" maxlength="4000" aria-label="Talk to Igris"><button class="main">Send</button></form>
-  </section>
+<p id="call">Say Arise</p>
+<p id="say" role="status"></p>
+<input id="line" autocomplete="off" maxlength="4000" aria-label="Tell Igris" hidden>
+<p id="hint" aria-hidden="true">Esc opens keys, memory and repair. Type anywhere to tell him something.</p>
 
-  <section id="memory" hidden>
-    <h2>What Igris remembers</h2><p>It stays on this laptop. The facts he needs for an answer are sent to his brain.</p>
-    <form id="addfact" class="row"><input id="fact" maxlength="500" placeholder="The back door lock is broken" aria-label="New fact"><select id="about" aria-label="What it is about"><option value="place">Place</option><option value="person">Person</option><option value="thing">Thing</option><option value="habit">Habit</option><option value="other">Other</option></select><button class="main">Remember</button></form>
-    <p class="err" id="facterr"></p><ul id="facts"></ul>
-  </section>
+<dialog id="room" tabindex="-1" autofocus aria-label="Inside Igris">
+  <nav aria-label="Pages"><button data-page="brain">Brain</button><button data-page="memory">Memory</button><button data-page="orders">Orders</button><button data-page="rules">Rules</button><button data-page="repair">Repair</button><button data-page="settings">Settings</button></nav>
 
-  <section id="orders" hidden>
-    <h2>Your orders</h2><p>With a time, Igris reminds you, also while he rests. The laptop must be on. Without a time, he keeps the order in mind.</p>
-    <form id="addorder" class="row"><input id="order" maxlength="500" placeholder="Lock the main gate" aria-label="New order"><input id="time" type="time" aria-label="Time, if you want a reminder"><select id="repeat" aria-label="How often"><option value="daily">Every day</option><option value="once">Once</option></select><button class="main">Give order</button></form>
-    <p class="err" id="ordererr"></p><ul id="orderlist"></ul>
-  </section>
-
-  <section id="rules" hidden><h2>Rules he cannot break</h2><p>They are written in his code. His brain cannot change them.</p><ol id="rulelist"></ol></section>
-
-  <section id="health" hidden>
-    <h2>Check and repair</h2><p>Igris looks at every part of himself and mends what he can.</p>
-    <div class="row"><button class="main" id="check">Check yourself</button><button id="repair">Repair yourself</button><button id="update">Look for an update</button><span id="restore"></span></div>
-    <p id="healthsay" role="status"></p><ul id="healthlist"></ul><p id="version"></p>
-  </section>
-
-  <section id="brain" hidden>
-    <h2>His brain</h2><p>Add at least one free key. Igris uses them from top to bottom and moves to the next when one is busy. What you write to him goes to that company, and Google may use free messages to improve its products. Passwords, PINs and card numbers are hidden first.</p>
+  <section id="brain">
+    <h2>His brain</h2><p>Add at least one free key. Igris uses them from top to bottom and moves to the next when one is busy. What you tell him goes to that company, and Google may use free messages to improve its products. Passwords, PINs and card numbers are hidden first.</p>
     <div id="brains"></div>
   </section>
 
-  <section id="more" hidden>
-    <h2>Settings</h2>
-    <form id="meform" class="row"><label for="me">Igris calls you</label><input id="me" maxlength="40"><button class="main">Save</button></form>
-    <label class="tick" id="autorow"><input type="checkbox" id="auto"> Start Igris quietly when Windows starts</label>
-    <p>When you close this window, Igris keeps running so your reminders still work. The icon on your desktop opens the window again.</p>
-    <button id="icon">Put his icon on my desktop</button>
-    <p id="iconsay" role="status"></p>
-    <h3>His look</h3>
-    <p>Choose your own picture and colours. Updates never change them.</p>
-    <div class="row"><button class="main" id="pick">Choose a picture</button><input type="file" id="file" accept="image/*" hidden>
-      <label class="tick">Side <input type="color" id="side" value="#8e1024"></label><label class="tick">Buttons <input type="color" id="red" value="#d3223b"></label></div>
-    <div class="row"><button id="first">Back to his first look</button><button id="design">Open the design folder</button><button id="fresh">Show changes from the folder</button></div>
-    <p id="looksay" role="status"></p>
-    <h3>Our talk</h3>
-    <div class="row"><span id="clear"></span></div>
-    <h3>Switch off</h3>
-    <button id="quit">Switch Igris off</button>
-    <p class="err" id="moreerr"></p>
+  <section id="memory" hidden><h2>What he remembers</h2><p>It stays on this laptop. The facts he needs for an answer are sent to his brain.</p><ul id="facts"></ul></section>
+
+  <section id="orders" hidden><h2>Your orders</h2><p>Orders with a time are reminders. They also work while he rests, as long as the laptop is on.</p><ul id="orderlist"></ul></section>
+
+  <section id="rules" hidden><h2>Rules he cannot break</h2><p>They are written in his code. His brain cannot change them.</p><ol id="rulelist"></ol></section>
+
+  <section id="repair" hidden>
+    <h2>Check and repair</h2><p>Igris looks at every part of himself and mends what he can.</p>
+    <div class="row"><button id="docheck">Check</button><button id="dorepair">Repair</button><button id="doupdate">Look for an update</button><span id="restore"></span></div>
+    <p id="healthsay" role="status"></p><ul id="healthlist"></ul><p id="version"></p>
   </section>
-</main>
-<div id="gone" hidden><p>Igris is not running. Open him with his icon on your desktop.</p></div>
+
+  <section id="settings" hidden>
+    <h2>Settings</h2>
+    <form id="meform" class="row"><label for="me">Igris calls you</label><input id="me" maxlength="40"><button>Save</button></form>
+    <label class="tick" id="autorow"><input type="checkbox" id="auto"> Start Igris quietly when Windows starts</label>
+    <p>When you close the window, Igris keeps running, so your reminders still work.</p>
+    <div class="row"><button id="icon">Put his icon on my desktop</button><span id="clear"></span><button id="quit">Switch Igris off</button></div>
+    <p id="setsay" role="status"></p>
+  </section>
+</dialog>
 <script src="/app.js"></script>
 </body></html>

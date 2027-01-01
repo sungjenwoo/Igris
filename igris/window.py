@@ -7,70 +7,10 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from . import ROOT, paths
+from . import ROOT
 
 log = logging.getLogger("igris")
-PICTURES = ("svg", "png", "webp", "jpg", "jpeg", "gif")
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
-
-
-def design() -> Path:
-    """The Monarch's own look for Igris. It is with his memory, so an update never touches it."""
-    p = paths.sub("design")
-    css = p / "my.css"
-    if not css.exists():
-        css.write_text("/* Your own look for Igris. DESIGN.md in his folder explains it. */\n", encoding="utf-8")
-    return p
-
-
-def face() -> str:
-    """The name of the Monarch's own face picture for Igris, or ''."""
-    return next((f"face.{e}" for e in PICTURES if (design() / f"face.{e}").exists()), "")
-
-
-def picture_kind(data: bytes) -> str:
-    """What sort of picture this really is, whatever its name says."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "jpg"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "gif"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
-    if b"<svg" in data[:2000].lower():
-        return "svg"
-    return ""
-
-
-def put_face(data: bytes) -> str:
-    """Use this picture as his face. The one before is kept in the folder as old-face."""
-    kind = picture_kind(data)
-    if not kind:
-        raise ValueError("I cannot use that file. Please choose a PNG, JPG, WEBP, GIF or SVG picture.")
-    drop_face()
-    (design() / f"face.{kind}").write_bytes(data)
-    return f"face.{kind}"
-
-
-def drop_face() -> None:
-    for e in PICTURES:
-        p = design() / f"face.{e}"
-        if p.exists():
-            p.replace(design() / f"old-face.{e}")
-
-
-def real_design() -> str:
-    """Python from the Microsoft Store keeps AppData in a hidden place. This is the path that Explorer can open."""
-    return os.path.realpath(design() / "my.css").rsplit(os.sep, 1)[0]
-
-
-def open_design() -> None:
-    if sys.platform == "win32":
-        try:
-            os.startfile(real_design())
-        except OSError as e:
-            log.warning("the design folder did not open: %s", e)
 
 
 def _browser():

@@ -289,6 +289,14 @@ class Talk(Base):
         self.me.mem.close(); self.me = core.Igris()
         self.assertFalse(self.me.awake)
 
+    def test_pages_by_voice(self):
+        q = self.me.listen(); self.me.wake()
+        for text, want in (("show me your orders", "orders"), ("Igris, open settings", "settings"), ("close it", "")):
+            self.me.hear(text)
+            self.assertIn(("page", want), [q.get() for _ in range(q.qsize())], text)
+        self.assertIsNone(simple.page("show me the gate"))
+        self.assertIsNone(simple.page("open the door"))
+
     def test_reminder_opens_the_window(self):
         rung = []
         self.me.on_call = lambda: rung.append(1)
@@ -343,40 +351,6 @@ class Door(Base):
         self.assertEqual(self.me.mem.facts(), [])
         self.go("/api/key", {"id": "groq", "key": ""})
         self.assertNotIn(b"gsk_", self.go("/api/state")[1])
-
-
-class Design(Door):
-    def test_own_design(self):
-        d = Path(self.dir) / "design"
-        self.assertEqual(self.go("/design/my.css")[0], 200)
-        self.assertEqual(json.loads(self.go("/api/state")[1])["face"], "")
-        (d / "face.png").write_bytes(b"picture"); (d / "notes.txt").write_text("x")
-        self.assertEqual(json.loads(self.go("/api/state")[1])["face"], "face.png")
-        self.assertEqual(self.go("/design/face.png"), (200, b"picture"))
-        for bad in ("/design/notes.txt", "/design/../keys.json", "/design/..%2Fkeys.json", "/design/none.png"):
-            self.assertEqual(self.go(bad)[0], 404, bad)
-        self.assertEqual(self.go("/design/face.png", X_Igris="wrong")[0], 403)
-
-    def raw(self, data, **head):
-        h = {"X-Igris": self.door.token, "Content-Type": "application/octet-stream", **head}
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.door.port}/api/face", data, h), timeout=5) as r:
-                return r.status, json.load(r)
-        except urllib.error.HTTPError as e:
-            return e.code, e.read()
-
-    def test_choose_picture_and_colours(self):
-        png = b"\x89PNG\r\n\x1a\n" + b"x" * 300_000
-        self.assertEqual(self.raw(png), (200, {"face": "face.png"}))
-        self.assertEqual(self.raw(b"\xff\xd8\xff123"), (200, {"face": "face.jpg"}))
-        self.assertEqual((window.face(), (window.design() / "old-face.png").exists()), ("face.jpg", True))
-        self.assertEqual(self.raw(b"MZ this is a program")[0], 400)
-        self.assertEqual(self.raw(png, Origin="https://evil.example")[0], 403)
-        self.assertEqual(window.face(), "face.jpg")
-        self.go("/api/settings", {"look": {"side": "#1C1440"}}); self.go("/api/settings", {"look": {"red": "url(x)"}})
-        self.assertEqual(self.me.state()["look"], {"side": "#1c1440"})
-        self.go("/api/first_look", {"a": 1})
-        self.assertEqual((window.face(), self.me.state()["look"]), ("", {}))
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows only")

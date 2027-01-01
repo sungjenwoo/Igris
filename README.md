@@ -7,10 +7,18 @@ Igris is the silent guard of your own home and area. This is the part that lives
 1. On this page, press **Code**, then **Download ZIP**.
 2. Right-click the ZIP and choose **Extract All**. Put the folder where it can stay, for example in Documents.
 3. Open the folder and double-click **Igris.bat**. If Windows shows a blue warning, press **More info**, then **Run anyway**.
-4. His window opens. Press **Arise**, or type `Arise`.
-5. Open the **Brain** page and add a free key from Google Gemini, Groq or NVIDIA.
+4. His window opens, and his visor is shut. Type `Arise` and press Enter. The visor opens.
+5. Press **Esc** and add a free key from Google Gemini, Groq or NVIDIA under **Brain**.
 
 He needs Python 3.10 or newer. If it is missing, Igris.bat offers to install it. He needs no other packages. After the first start there is an Igris icon on your desktop.
+
+## His workspace
+
+The window is the inside of his helmet. While he rests, the visor is shut. When he wakes, it opens, and the whole window is kept for what he sees. His eyes (the camera) are not built yet, and the window says so.
+
+There is no chat and there are no buttons, because he is made to be used by voice. What he says appears as one line at the bottom. Until the voice is there, type anywhere and press Enter.
+
+**Esc** opens the room behind, with his keys, memory, your orders, rules, repair and settings. Esc closes it again.
 
 ## What he can do
 
@@ -22,6 +30,7 @@ He needs Python 3.10 or newer. If it is missing, Igris.bat offers to install it.
 | `Every night at 10 remind me to lock the main gate` | He reminds you, also while he rests. |
 | `Check yourself` and `Repair yourself` | He looks at his files, memory, backups, disk, internet and brain, and mends what he can. |
 | `Update yourself` | He gets the newest version from this page, after your yes. |
+| `Show me your orders` | He opens that page. It works for memory, orders, rules, repair, brain and settings. `Close it` closes it. |
 | `Clear our talk` | He clears the conversation after your yes. Memories and orders stay. |
 | `Rest` | He goes to sleep. Reminders still work. |
 
@@ -57,5 +66,4 @@ The filters look for known words and number shapes, so they can miss an unusual 
 
 - `python -m unittest discover tests` runs the tests.
 - After changing files, set a new number in `VERSION` and run `python -m igris.repair`. It writes `files.json`, the list he uses to find broken files.
-- [DESIGN.md](DESIGN.md) shows how to give him your own look.
 - [VOICE.md](VOICE.md) shows where the voice part plugs in.

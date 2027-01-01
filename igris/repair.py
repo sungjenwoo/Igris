@@ -101,7 +101,7 @@ def check(mem, brain):
     add("net", "Internet", net, "Connected." if net else "I cannot reach the internet. I still remember, remind and answer simple things.")
     ready = brain.ready()
     if not ready:
-        add("brain", "My brain", False, "No key yet. Add a free one on the Brain page.")
+        add("brain", "My brain", False, "No key yet. Press Escape and add a free one under Brain.")
     elif net:
         bad = {b["name"]: why for b in ready if (why := brain.test(b["id"]))}
         fine = [b["name"] for b in ready if b["name"] not in bad]

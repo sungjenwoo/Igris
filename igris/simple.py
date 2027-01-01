@@ -28,6 +28,19 @@ def command(text: str) -> str:
     return next((k for k, v in _EXACT.items() if t in v), "")
 
 
+PAGES = {"memory": "memory", "memories": "memory", "orders": "orders", "order": "orders", "rules": "rules", "repair": "repair", "health": "repair",
+         "brain": "brain", "settings": "settings", "setting": "settings"}
+
+
+def page(text: str):
+    """The page the Monarch wants to see, '' to close it, or None."""
+    t = plain(text)
+    if t in ("close", "close it", "close this", "close that", "go back", "hide it", "hide this", "show what you see", "show me what you see"):
+        return ""
+    m = re.fullmatch(r"(?:open|show)(?: me)?(?: your| the| my| his)? (\w+)(?: page)?", t)
+    return PAGES.get(m[1]) if m else None
+
+
 def find_time(text: str):
     """('22:00', text without the time) or (None, text)."""
     m = re.search(r"\b(?:at|by)\s+(\d{1,2}|" + "|".join(_NUM) + r")(?:[:.](\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?|o'?clock)?(?:\s+in the (morning|afternoon|evening)|\s+at night)?", text, re.I)
