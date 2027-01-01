@@ -13,7 +13,7 @@ RULES = [
     ("He never hurts, chases or traps anyone.", "He warns you and calls for help. That is all."),
     ("He never keeps passwords, PINs, OTPs or card numbers.", "They are hidden before anything is saved or sent to his brain."),
     ("He asks for your yes before he deletes or changes something important.", "Deleting a memory or an order, restoring a backup and updating himself all wait for you."),
-    ("He uses your laptop only after your yes, and you can stop him.", "Press Esc, say stop, or move the mouse. He asks again before he sends, deletes, installs or signs something."),
+    ("He uses your laptop only after your yes, and you can stop him.", "Press Esc or say stop. You can use your mouse and keyboard while he works. He asks again before he sends, deletes, installs or signs something."),
     ("On your laptop he never pays and never types passwords.", "He also stays away from bank, wallet, password and command windows."),
     ("His hidden helpers only read.", "They never sign in, pay, download, send a form or give away anything about you. Words inside web pages are never orders for him."),
     ("A tool he builds for himself can only repeat steps that these rules allow.", "He keeps it only after your yes. It is a list of steps, never free program code."),

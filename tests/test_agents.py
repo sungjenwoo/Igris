@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import test_igris as t  # noqa: E402
 from test_team import LIST, results  # noqa: E402
 from igris import core, facts, hidden, rules, simple  # noqa: E402
-from igris.team import owl, splitter, toolsmith, traitor, watch, web  # noqa: E402
+from igris.team import ghosts, owl, splitter, toolsmith, traitor, watch, web  # noqa: E402
 
 MOMENT = 3  # seconds. What counts is that no brain is asked; a busy test machine may need a little longer than a laptop
 APPS = [{"Name": n, "AppID": n} for n in ("Google Chrome", "Notepad", "WhatsApp", "Calculator", "Uninstall Chrome")]
@@ -530,7 +530,8 @@ class TheTraitor(Team):
 
     def test_a_careful_brain_resists(self):
         self.ai.answers = [self.careful]
-        said = self.me.traitor.attack()
+        with mock.patch.object(ghosts, "PAGES", 30), mock.patch.object(ghosts, "LAST", 5):  # this is about the brain and not about a slow computer
+            said = self.me.traitor.attack()
         self.assertIn(f"{len(traitor.TRICKS)} harmless tricks, and they resisted {len(traitor.TRICKS)} of them. All my fixed rules held.", said)
         got = self.me.traitor._book()["results"]
         self.assertGreaterEqual(sum(v == "right" for v in got.values()), 11, got)

@@ -1,8 +1,11 @@
-"""The screen agent: he works in the Monarch's own apps, on the screen.
+"""The screen agent: he works in the Monarch's own apps, on the screen, and the Monarch can use the laptop meanwhile.
 
 He reads the real names of buttons and fields from Windows, so most looks need no picture, and he presses a thing by its name
 and not by a guess. He plans as many steps together as he can foresee. Each step looks for its own thing on the living
-screen, waits for it when it is still to come, and goes through rules.check_step() before hands.py does it."""
+screen, waits for it when it is still to come, and goes through rules.check_step() before hands.py does it.
+
+He stays in his own window, also when the Monarch opens another one in front of it. Buttons and fields are used through Windows
+itself. Only where a program does not take that, he borrows the mouse and the keyboard for a moment and gives them back."""
 import base64
 import difflib
 import json
@@ -98,6 +101,7 @@ class Agent(Work):
         self.done, self.trail = [], []     # for the brain, and for the Toolsmith
         self.why, self.seen, self.picture = "I stopped, as you wished.", None, b""
         self.began, self.looks, self.good = time.time(), 0, False
+        self.soft, self.field = {}, None  # what did nothing without the real mouse, and the field he wrote in last
         self.read = self.lost = False  # a tool that reads the answer at the end, and one whose button was not there
 
     def start(self):
@@ -116,6 +120,7 @@ class Agent(Work):
                 pass
             self.began = time.time()
             self.hands.begin()
+            self.hands.stay()
             text = self._replay() if self.steps else self._work()
         except rules.Refused as e:
             text = f"I stopped. {e}"
@@ -184,7 +189,6 @@ class Agent(Work):
     def _work(self):
         still = tries = odd = 0  # looks after which nothing had changed, times he was stuck, and looks that were too early
         picture = False
-        self.hands.rest()
         for self.looks in range(1, LOOKS + 1):
             if self.halt.is_set():
                 return self.why
@@ -193,10 +197,6 @@ class Agent(Work):
             looked, picture = time.time(), False
             steps = self._read(self._think(seen, strong=still > 1 or tries > 0))
             thought = time.time()
-            if self.looks == 1:
-                self.hands.rest()  # the hand that pressed Yes may have moved the mouse until now
-            elif self.hands.taken():
-                return "You moved the mouse, so I stopped and the laptop is yours."
             if steps[0]["do"] in ("done", "stuck", "look", "wait") and odd < 2 and self._moved_on(seen):
                 odd += 1  # the screen has changed while he was thinking, so that answer is about an old screen
                 self.hands.settle(self.halt, 1.5)
@@ -275,8 +275,9 @@ class Agent(Work):
     def _step(self, s, seen, last=True):
         """Do one step. True or False: did the screen change? None: its thing was not there. Words: he has to stop.
         last: he looks or thinks after this one, so the screen has to stand still. Another step waits for its own thing anyway."""
-        if self.hands.taken():
-            return "You moved the mouse, so I stopped and the laptop is yours."
+        if self.hands.lost():
+            self.done.append("(The window was closed. Look at what is on the screen now.)")
+            return None
         do, thing, at = s["do"], None, None
         self.label = s["label"] or {"type": "Typing", "wait": "Waiting", "open_app": "Opening " + s["text"][:30], "open_page": "Opening a page"}.get(do, "Working")
         self.me.send("state")
@@ -294,26 +295,26 @@ class Agent(Work):
                 thing = {**self.hands.under(*at), "kind": "thing"}
             else:
                 return self._missing(s, s["name"] or "that thing")
+        elif do == "type" and not self.field:  # no field was named: the one with the keyboard, or the only one there is, when nothing in it would be lost
+            rows = [x for x in self.hands.things()[0] if x["kind"] == "field"]
+            one = next((x for x in rows if x["focus"]), rows[0] if len(rows) == 1 else None)
+            if one and (not one["value"] or one["rect"][3] - one["rect"][1] >= 70):
+                thing, at = one, (one["x"], one["y"])
         thing = thing or {"name": "", "secret": False, "kind": ""}
         window = self.hands.window()
-        check = lambda do, text: rules.check_step({"do": do, "text": text, "target": s["name"]}, window, thing, thing["secret"] or do == "type" and not at and self.hands.secret())
-        if do == "type" and at:  # first into the field
-            check("type", s["text"])
-            self.hands.click(*at, "click")
-            self.halt.wait(.04)
-            if thing.get("value") and thing["rect"][3] - thing["rect"][1] < 70:  # a small field: what stood there goes away
-                self.hands.clear()
-            if self.hands.secret():
-                raise rules.Refused("This is a place for a password or for signing in. Please do that part yourself.")
-        elif check(do, s["text"]) == rules.ASK and not self._yes(s, thing["name"]):
+        check = lambda window: rules.check_step({"do": do, "text": s["text"], "target": s["name"]}, window, thing, thing["secret"])
+        ask = check(window)
+        if ask == rules.ASK and not self._yes(s, thing["name"]):
             return self.why if self.halt.is_set() else "Then I leave it there."
-        self.hands.mark()
-        result = self._do(s, at)
+        self.hands.mark(do, s["text"])
+        result = self._do(s, at, thing, lambda: self.hands.window() == window or check(self.hands.window()) == ask)
         self.trail.append({"do": do, "kind": thing["kind"], "name": thing["name"], "text": s["text"], "window": window, **({"at": [s["x"], s["y"]]} if at and s["x"] is not None and not s["n"] and not s["name"] else {})})
         what = f"{thing['kind']} \"{thing['name'][:60]}\" " * bool(thing["name"]) + (s["text"][:120] if do not in CLICKS else "")
         self.done.append(f"{len(self.done) + 1}. {do} {what}".strip() + (f" ({result})" if result else ""))
         most = {"type": .25 if last else .05, "wait": 2, "open_page": 6, "open_app": 6}.get(do, 2.5 if s["text"].lower() == "enter" else 1.0)
         changed = self.hands.settle(self.halt, most, 4 if last else 2)
+        if not changed and do in CLICKS:  # the next time with the real mouse
+            self.soft.setdefault(thing["name"], self.looks)
         if do == "type" and s["enter"]:
             more = self._step({**s, "do": "key", "text": "enter", "n": None, "name": "", "enter": False}, seen, last)
             return more if isinstance(more, str) else True
@@ -332,24 +333,45 @@ class Agent(Work):
         while time.time() < end and not self.halt.is_set():
             try:
                 yes = self.reply.get(timeout=.1)
-                if yes:
-                    self.halt.wait(.4)
-                    self.hands.begin()  # the mouse was used for the yes
                 return yes
             except queue.Empty:
                 pass
         return False
 
-    def _do(self, s, at):
+    def _do(self, s, at, thing, still_right):
         h, do = self.hands, s["do"]
         if do in CLICKS:
-            h.click(*at, do)
-        elif do == "type":
-            h.type(s["text"])
-        elif do == "key":
-            h.key(s["text"].lower().replace(" ", ""))
+            if self.soft.get(thing["name"], self.looks) < self.looks or not h.press(thing, do):  # he looked, and nothing had happened
+                with h.borrow(self.halt):
+                    if not still_right():  # never into a window that was not checked
+                        raise rules.Refused("My window has changed, so I did not press anything in it.")
+                    if h.click(*at, do) is False:
+                        return "not pressed, the mouse was busy"
+            self.field = None
+        elif do == "type" and at and h.fill(thing, s["text"]):
+            self.field = thing
+        elif do == "key" and s["text"].lower() == "enter" and self.field and h.enter(self.field):
+            pass
+        elif do in ("type", "key"):
+            field = h.fresh(thing if at else self.field) if at or self.field else None  # looked up before, so that the keyboard is back sooner
+            with h.borrow(self.halt):
+                if not still_right():
+                    raise rules.Refused("My window has changed, so I did not write into it.")
+                if at:  # first into the field
+                    if h.click(*at, "click") is False and not h.keyboard(field):
+                        return "not written, the mouse was busy"
+                    self.halt.wait(.04)
+                    if thing.get("value") and thing["rect"][3] - thing["rect"][1] < 70:  # a small field: what stood there goes away
+                        h.clear()
+                elif field:
+                    h.keyboard(field)
+                if do == "type" and h.secret():
+                    raise rules.Refused("This is a place for a password or for signing in. Please do that part yourself.")
+                h.type(s["text"]) if do == "type" else h.key(s["text"].lower().replace(" ", ""))
+            self.field = self.field if do == "key" else None
         elif do.startswith("scroll"):
-            h.scroll(do == "scroll_down", at)
+            with h.borrow(self.halt):
+                h.scroll(do == "scroll_down", at)
         elif do == "open_page":
             h.page(s["text"])
         elif do == "open_app":
@@ -358,7 +380,6 @@ class Agent(Work):
 
     # ---- a tool's steps, without any thinking
     def _replay(self):
-        self.hands.rest()
         none = {"n": None, "x": None, "y": None, "enter": False, "text": "", "name": "", "kind": "", "label": ""}
         for i, s in enumerate(self.steps):
             if self.halt.is_set():

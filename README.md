@@ -89,7 +89,7 @@ He cannot see your home, hear, speak aloud or fly yet, and he says so.
 
 On the screen he reads the real names of buttons and fields from Windows, so he presses a button by its name and not by a guess. He needs a picture only for maps, photos and signs without words.
 
-For tasks on the screen he first asks for your yes. Then what is on your screen, its words and sometimes a picture, goes to Google Gemini, NVIDIA or Groq while he works, so close private things first. **Esc**, `stop` or moving the mouse stops him. He asks again before he presses things like Send, Delete, Install or Sign in. He never pays, never types passwords, and stays away from bank, wallet, password and command windows.
+For tasks on the screen he first asks for your yes. Then what is on your screen, its words and sometimes a picture, goes to Google Gemini, NVIDIA or Groq while he works, so close private things first. You can go on working in another window meanwhile: he stays in his own one and presses most things through Windows itself. Where a program does not take that, he borrows the mouse for a blink and puts it back. **Esc** or `stop` ends his work. He asks again before he presses things like Send, Delete, Install or Sign in. He never pays, never types passwords, and stays away from bank, wallet, password and command windows.
 
 When you say `Watch me`, he sees the names of the buttons you press and the text you leave in fields. He does not read your keys, and he leaves out password fields and bank windows. His bar says the whole time that he watches. The steps go to his brain once, to make a tool out of them.
 

@@ -372,7 +372,7 @@ class Igris:
                 return "I am still busy with the last task. Say stop if I should leave it."
             if not hands.ready() or not eyes:
                 return "For that I need a Windows laptop." if not hands.ready() else "For that I need a brain. Say \"open brain\" and add a free key there."
-            ask = f"Shall I use your laptop for this: {text.rstrip('.')}? What is on your screen goes to {eyes} while I work. Press Esc or move the mouse to stop me."
+            ask = f"Shall I use your laptop for this: {text.rstrip('.')}? What is on your screen goes to {eyes} while I work. You can use your mouse and keyboard meanwhile. Press Esc to stop me."
         elif action == "watch_me":
             if not hands.ready():
                 return "I can watch your hands only on Windows."

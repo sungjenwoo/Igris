@@ -36,6 +36,7 @@ hands._aware()
 out = Path(tempfile.mkdtemp()) / "typed.txt"
 form = subprocess.Popen(["powershell", "-NoProfile", "-Command", FORM.replace("OUT", str(out))])
 me = core.Igris()
+me.smith.consider_screen = lambda *a, **k: None  # only the tool below is made, and by hand
 me.wake()
 ui = bar.start(me, lambda page: None)
 assert ui, "no bar"
@@ -119,8 +120,8 @@ said = work(t.step("click", **at(80, 140)), t.step("done", "sent"), yes=True)
 check("after a yes he presses it", said == "sent" and Path(f"{out}.sent").exists())
 said = work(*[t.step("wait", label="Waiting")] * 15, after=lambda: (U.keybd_event(27, 0, 0, 0), U.keybd_event(27, 0, 2, 0)))
 check("Esc stops him: " + said, "as you wished" in said and me.awake)
-said = work(*[t.step("wait", label="Waiting")] * 15, after=lambda: U.SetCursorPos(W // 2, 20))
-check("moving the mouse stops him: " + said, "moved the mouse" in said)
+said = work(*[t.step("wait", label="Waiting")] * 3, t.step("type", "After the mouse", name="Words", kind="field"), t.step("click", name="Send", kind="button"), t.step("done", "went on"), yes=True, after=lambda: U.SetCursorPos(W // 2, 20))
+check("moving the mouse does not stop him: " + said, said == "went on" and out.read_text(encoding="utf-8") == "After the mouse")
 
 # a tool repeats the same steps without any brain
 me.smith.make_screen = type(me.smith).make_screen.__get__(me.smith)

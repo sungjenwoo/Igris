@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 
@@ -26,7 +27,13 @@ def write_json(path: Path, data) -> None:
     """Write in one step, so a power cut never leaves half a file."""
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    for left in range(20, -1, -1):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:  # on Windows an antivirus, or someone who is reading it, holds the file for a moment
+            if not left:
+                raise
+            time.sleep(.05)
 
 
 def read_json(path: Path, default):

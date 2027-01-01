@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shutil
@@ -130,6 +131,27 @@ class Simple(unittest.TestCase):
     def test_no_time(self):
         self.assertIsNone(simple.find_time("look at the gate")[0])
         self.assertIsNone(simple.find_time("at 45")[0])
+
+
+class Files(Base):
+    def test_a_file_that_is_held_for_a_moment(self):
+        """An antivirus on Windows often does that to a new file."""
+        real, tries = os.replace, []
+
+        def held(a, b):
+            tries.append(b)
+            if len(tries) < 4:
+                raise PermissionError("held")
+            real(a, b)
+        with mock.patch.object(os, "replace", held):
+            self.me.speed.add("talk", 1.5)
+        self.assertEqual(self.me.speed.table(), [(mock.ANY, 1.5, 1)])
+
+    def test_a_lost_number_never_costs_the_answer(self):
+        with mock.patch.object(paths, "write_json", side_effect=PermissionError("held")):
+            self.me.hear("what time is it")
+            self.me.speed.add("talk", 1.5)
+        self.assertNotIn("went wrong", self.me.mem.talk(1)[-1]["text"])
 
 
 class Memory(Base):
@@ -622,9 +644,9 @@ class DesktopBar(unittest.TestCase):
 class FakeLaptop:
     """A laptop with pretend windows, which writes down what was done to it. Pressing a thing can bring another window.
     windows: {name: {"title", "things": [(kind, name) or (kind, name, {more})], "words": [...], "go": {name of a thing or key: name of the next window}}}"""
-    def __init__(self, windows=None, now="", title="Google Maps - Google Chrome | Chrome_WidgetWin_1", things=(("button", "Search"),), moved=False):
+    def __init__(self, windows=None, now="", title="Google Maps - Google Chrome | Chrome_WidgetWin_1", things=(("button", "Search"),)):
         self.windows = windows or {"only": {"title": title, "things": list(things)}}
-        self.now, self.moved, self.did, self.password, self.shift, self.photos = now or next(iter(self.windows)), moved, [], False, 0, 0
+        self.now, self.did, self.password, self.shift, self.photos, self.borrowed = now or next(iter(self.windows)), [], False, 0, 0, 0
 
     def _w(self): return self.windows[self.now]
 
@@ -647,16 +669,26 @@ class FakeLaptop:
         self._go(t["name"])
 
     def begin(self): pass
-    def rest(self): pass
+    def stay(self): pass
+    def lost(self): return False
+    def press(self, thing, do): return False
+    def fill(self, thing, text): return False
+    def enter(self, thing): return False
+    def fresh(self, thing): return thing
+    def keyboard(self, thing): self.did.append(("keyboard", thing["name"]))
+
+    @contextlib.contextmanager
+    def borrow(self, halt):
+        self.borrowed += 1
+        yield
     def window(self): return self._w()["title"]
     def look(self): self.photos += 1; return b"a picture"
     def size(self): return 1920, 1080
-    def taken(self): return self.moved
     def under(self, x, y): return self.at(x, y)
     def secret(self): return self.password
     def tiny(self): return (self.now + str(self.shift)).encode()
     def same(self, a, b): return a == b
-    def mark(self): self.before = self.tiny()
+    def mark(self, do="", text=""): self.before = self.tiny()
     def settle(self, halt, most, calm_for=2): return True
     def type(self, t): self.did.append(("type", t))
     def key(self, k): self.did.append(("key", k)); self._go(k)
@@ -809,13 +841,37 @@ class ScreenAgent(Base):
                           (L(), step("open_app", "Windows PowerShell"), "do not open"), (L(), step("open_page", "file:///C:/x"), "normal web pages"),
                           (L(), step("type", "my password is tiger123"), "never type passwords"), (L(title="Sign in - Google | x", things=[("field", "Name")]), step("type", "tiger", n=1), "signing in"),
                           (L(things=[("field", "Word", {"secret": True})]), step("type", "tiger", n=1), "password or for signing in"),
-                          (L(), step("key", "win+r"), "do not press"), (L(moved=True), step("click", n=1), "moved the mouse")):
-            self.work(h, s, *([step("click", n=1)] if h.moved else []))
+                          (L(), step("key", "win+r"), "do not press"),):
+            self.work(h, s)
             self.assertEqual(h.did, [], why)
             self.assertIn(why, self.said())
         h = L(); h.password = True
         self.work(h, step("type", "tiger"))
         self.assertEqual(h.did, [])
+
+    def test_mouse_and_keyboard_stay_free(self):
+        """A program that takes presses and words through Windows itself. Only Enter needs the real keyboard."""
+        h = FakeLaptop(CHAT, "list")
+        h.press = lambda thing, do: (h.did.append(("press", thing["name"])), h._go(thing["name"]), True)[2]
+        h.fill = lambda thing, text: (h.did.append(("fill", thing["name"], text)), True)[1]
+        self.work(h, steps(one("click", name="Mom", kind="item"), one("type", "I am coming", name="Type a message", kind="field", enter=True)), step("done", "Sent."), yes=True)
+        self.assertEqual(h.did, [("press", "Mom Good night 21:04"), ("fill", "Type a message", "I am coming"), ("keyboard", "Type a message"), ("key", "enter")])
+        self.assertEqual((h.borrowed, self.said(), self.asked), (1, "Sent.", "Shall I press Enter here? It may send what is written."))
+
+    def test_the_real_mouse_when_a_press_did_nothing(self):
+        h = FakeLaptop(CHAT, "list")
+        h.press = lambda thing, do: (h.did.append(("press", thing["name"])), True)[1]
+        h.settle = lambda *a: h.now == "mom"
+        self.work(h, steps(one("click", name="Mom", kind="item")), steps(one("click", name="Mom", kind="item")), step("done", "Her chat is open."))
+        self.assertEqual(h.did, [("press", "Mom Good night 21:04"), ("click", "Mom Good night 21:04")])
+
+    def test_never_into_a_window_that_was_not_checked(self):
+        h = FakeLaptop({**CHAT, "bank": {"title": "HDFC NetBanking - Chrome | x", "things": []}}, "mom")
+        plain = h.borrow
+        h.borrow = lambda halt: (setattr(h, "now", "bank"), plain(halt))[1]
+        self.work(h, step("type", "hello"))
+        self.assertEqual(h.did, [])
+        self.assertIn("stay away", self.said())
 
     def test_a_headline_is_not_a_button(self):
         """A video about buying a house may be opened. A button that buys something may not be pressed."""

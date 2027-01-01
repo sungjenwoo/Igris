@@ -1,8 +1,10 @@
 """Reads the real names of buttons, fields and links in a window, with their exact places. Windows only.
 
 Windows keeps this list for people who cannot see the screen (UI Automation). Igris uses it so that he presses a button by its
-name and not by a guess from a picture. Everything runs in its own thread, because a program that hangs would hold him up."""
+name and not by a guess from a picture. Through the same door he can also press a button and fill in a field without the mouse
+and the keyboard, also when another window is in front, so the Monarch keeps both. Everything runs in its own thread, because a program that hangs would hold him up."""
 import ctypes
+import itertools
 import logging
 import queue
 import re
@@ -53,6 +55,8 @@ if sys.platform == "win32":
     U.GetWindowThreadProcessId.argtypes = [w.HWND, V]
     U.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, I]
     U.IsWindowVisible.argtypes = [w.HWND]
+    U.GetWindowLongW.argtypes, U.PostMessageW.argtypes = [w.HWND, I], [w.HWND, w.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+    U.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, ctypes.c_size_t, V, w.UINT, w.UINT, V]
     EACH = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     U.EnumThreadWindows.argtypes = [w.DWORD, EACH, w.LPARAM]
 
@@ -76,6 +80,15 @@ if sys.platform == "win32":
             return None
         return out
 
+    def _bstr(text):
+        return V(AUT.SysAllocString(text))
+
+    # what a thing can do without mouse and keyboard: name -> (number, interface, function)
+    WAYS = {"invoke": (10000, "{fb377fbe-8ea6-46d5-9c73-6499642d3059}", 3), "value": (10002, "{a94cd8b1-0844-4cd6-9d2d-640537ab39e9}", 3), "open": (10005, "{619be086-1f4e-4ee4-bafa-210128738730}", 3),
+            "select": (10010, "{a8efa66a-0fda-421a-9194-38021f3578ea}", 3), "toggle": (10015, "{94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70}", 3), "scroll": (10004, "{88f4d42a-e881-459d-a77c-73bbbb7e02dc}", 3),
+            "default": (10018, "{828055ad-355b-4435-86d5-3b51c14a9b1b}", 4)}
+    GEN = itertools.count(1)
+
     def _free(obj):
         if obj:
             _do(obj, 2)
@@ -90,21 +103,23 @@ if sys.platform == "win32":
                 pass
             OLE.CoInitializeEx(None, 0)
             self.a = V()
-            for clsid, iid in (("{e22ad333-b25f-460c-83d0-0581107395c9}", "{34723aff-0c9d-49d0-9896-7ab52df8cd8a}"), ("{ff48dba4-60ef-4201-aa87-54103eef594e}", "{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")):
-                if not OLE.CoCreateInstance(_id(clsid), None, 1, _id(iid), ctypes.byref(self.a)):
-                    break
+            if not OLE.CoCreateInstance(_id("{e22ad333-b25f-460c-83d0-0581107395c9}"), None, 1, _id("{34723aff-0c9d-49d0-9896-7ab52df8cd8a}"), ctypes.byref(self.a)):
+                _do(self.a, 59, (w.BOOL, 0))  # pressing something must not bring its window to the front
+            else:  # an older Windows
+                self.a = V()
+                OLE.CoCreateInstance(_id("{ff48dba4-60ef-4201-aa87-54103eef594e}"), None, 1, _id("{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}"), ctypes.byref(self.a))
             if not self.a:
                 raise OSError("Windows did not give the list of names")
             self.keep = _get(self.a, 20)  # what Windows shall send along with every thing it finds
             for p in (30001, 30003, 30005, 30008, 30010, 30012, 30019, 30045):
                 _do(self.keep, 3, (I, p))
-            _do(self.keep, 11, (I, 0))
+            _do(self.keep, 11, (I, 1))  # and a way back to the thing itself, so that it can be pressed
             seen = _get(self.a, 23, (I, 30022), (Variant, Variant(vt=11, v=0)))     # on the screen
             on = _get(self.a, 23, (I, 30010), (Variant, Variant(vt=11, v=0xFFFF)))  # and not greyed out
             kinds = (V * len(KINDS))(*[_get(self.a, 23, (I, 30003), (Variant, Variant(vt=3, v=k))) for k in KINDS])
             any_kind = _get(self.a, 30, (V, kinds), (I, len(KINDS)))
             self.rule = _get(self.a, 25, (V, _get(self.a, 25, (V, seen), (V, on))), (V, any_kind))
-            self.woken = set()
+            self.woken, self.kept = set(), {}  # kept: the things of the last lists, so that they can be pressed
 
         def _text(self, e, at):
             out = V()
@@ -141,14 +156,19 @@ if sys.platform == "win32":
                 for i in range(min(self._number(found, 3), 1500)):
                     e = _get(found, 4, (I, i))
                     if e:
-                        out.append(self._one(e))
-                        _free(e)
+                        out.append({**self._one(e), "ref": (self.gen, len(self.kept[self.gen]))})
+                        self.kept[self.gen].append(e)
             _free(found)
             _free(root)
             return out
 
         def window(self, hwnd):
             """Everything in this window and in its open menus."""
+            self.gen = next(GEN)
+            self.kept[self.gen] = []
+            for old in sorted(self.kept)[:-4]:
+                for e in self.kept.pop(old):
+                    _free(e)
             hwnds, me = [hwnd], U.GetWindowThreadProcessId(hwnd, None)
             U.EnumThreadWindows(me, EACH(lambda h, _: bool(hwnds.append(h) or True) if h != hwnd and U.IsWindowVisible(h) else True), 0)
             kind = ctypes.create_unicode_buffer(60)
@@ -163,6 +183,85 @@ if sys.platform == "win32":
             for h in hwnds[1:4]:
                 rows += self._all(h)
             return rows
+
+        # ---- without mouse and keyboard
+        def _ref(self, ref):
+            row = self.kept.get(ref[0], [])
+            return row[ref[1]] if ref[1] < len(row) else None
+
+        def _way(self, e, name):
+            n, iid, _ = WAYS[name]
+            return _get(e, 14, (I, n), (V, _id(iid)))
+
+        def press(self, ref, kind, twice=False):
+            """Press it the way a screen reader does. True when the program took it."""
+            e = self._ref(ref)
+            if not e:
+                return False
+            row = ["invoke"] if twice else ["select", "invoke", "default"] if kind in ("item", "tab", "choice", "list") else ["toggle", "invoke", "default"] if kind == "box" else ["invoke", "open", "select", "default"]
+            for name in row:
+                p = self._way(e, name)
+                if p:
+                    at = WAYS[name][2]
+                    if name == "open":
+                        now = I()
+                        _do(p, 5, (V, ctypes.byref(now)))
+                        at = 4 if now.value == 1 else 3
+                    good = not _do(p, at)
+                    _free(p)
+                    if good:
+                        return True
+            return False
+
+        def fill(self, ref, text):
+            """Put these words into a field. True when they really stand there afterwards."""
+            e = self._ref(ref)
+            p = e and self._way(e, "value")
+            if not p:
+                return False
+            v, locked, b = Variant(), w.BOOL(), _bstr(text)
+            try:
+                if _do(e, 10, (I, 30019), (V, ctypes.byref(v))) or v.v & 0xFFFF or _do(p, 5, (V, ctypes.byref(locked))) or locked.value or _do(p, 3, (V, b)):
+                    return False
+                plain = lambda t: " ".join(t.split())
+                for _ in range(8):
+                    if plain(self._text(p, 4)) == plain(text):
+                        return True
+                    time.sleep(.04)
+                return False
+            finally:
+                AUT.SysFreeString(b)
+                _free(p)
+
+        def _handle(self, e):
+            """The own window of this thing. Older programs have one for every field, pages and new programs do not."""
+            v = Variant()
+            return 0 if _do(e, 10, (I, 30020), (V, ctypes.byref(v))) else v.v & 0xFFFFFFFF
+
+        def add(self, ref, text):
+            """Write at the end of a big text field, such as the white area of Notepad."""
+            e, kind, back = self._ref(ref), ctypes.create_unicode_buffer(80), ctypes.c_size_t()
+            h = e and self._handle(e)
+            if not h or not U.GetClassNameW(h, kind, 80) or not re.match(r"edit|rich", kind.value, re.I) or U.GetWindowLongW(h, -16) & 0x820:  # a password field, or one that is only for reading
+                return False
+            if not U.SendMessageTimeoutW(h, 0x0E, 0, None, 2, 800, ctypes.byref(back)):
+                return False
+            U.SendMessageTimeoutW(h, 0xB1, back.value, back.value, 2, 800, ctypes.byref(back))
+            words = ctypes.create_unicode_buffer(text.replace("\r\n", "\n").replace("\n", "\r\n"))
+            return bool(U.SendMessageTimeoutW(h, 0xC2, 1, words, 2, 1200, ctypes.byref(back)))
+
+        def enter(self, ref):
+            """Press Enter in this field alone."""
+            e = self._ref(ref)
+            h = e and self._handle(e)
+            if not h or U.GetWindowLongW(h, -16) & 0x20:
+                return False
+            return all([U.PostMessageW(h, 0x100, 13, 1), U.PostMessageW(h, 0x102, 13, 1), U.PostMessageW(h, 0x101, 13, 0xC0000001 - (1 << 32))])
+
+        def keyboard(self, ref):
+            """Give this field the keyboard, when its window is in front."""
+            e = self._ref(ref)
+            return bool(e and not _do(e, 3))
 
         def point(self, x, y):
             e = _get(self.a, 11, (w.POINT, w.POINT(x, y)), (V, self.keep))
