@@ -123,15 +123,17 @@ class Mind:
     def model(self, now=None):
         """What paint() needs."""
         me, ask = self.me, self.asks(now)
-        busy = me.mood == "thinking"
+        busy = me.mood == "thinking" or bool(me.task)
         if not me.awake:
             hint = "Say Arise" if me.voice else "Type Arise" if self.focus else f"Press {self.key}, then type Arise" if self.key else "Click here and type Arise"
+        elif me.task:
+            hint = f"{me.task.label}. Esc stops me."
         elif busy:
             hint = "Thinking"
         else:
             hint = "Listening" if me.voice else f"Tell me, {me.name}"
         mood = "resting" if not me.awake and not busy else "thinking" if busy else "hearing" if self.line.text or self.heard else "calm"
-        return {"mood": mood, "text": self.line.text, "caret": self.line.at, "hint": self.heard or hint, "heard": bool(self.heard), "focus": self.focus,
+        return {"mood": mood, "text": self.line.text, "caret": self.line.at, "hint": hint if me.task else self.heard or hint, "heard": bool(self.heard or me.task), "focus": self.focus,
                 "hover": self.hover, "bubble": self.said[0] if self.said else ask["ask"] if ask else "",
                 "ask": bool(ask) and (not self.said or len(self.said) == 1 and self.whole.endswith(ask["ask"]))}
 
@@ -188,7 +190,7 @@ if sys.platform == "win32":
             (U, "CreateWindowExW", w.HWND, [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, I, I, I, I, w.HWND, V, V, V]), (U, "LoadCursorW", V, [V, V]),
             (U, "UpdateLayeredWindow", B, [w.HWND, V, ctypes.POINTER(w.POINT), ctypes.POINTER(w.SIZE), V, ctypes.POINTER(w.POINT), w.DWORD, ctypes.POINTER(Blend), w.DWORD]),
             (U, "ShowWindow", B, [w.HWND, I]), (U, "SetWindowPos", B, [w.HWND, w.HWND, I, I, I, I, w.UINT]), (U, "SetForegroundWindow", B, [w.HWND]),
-            (U, "GetForegroundWindow", w.HWND, []), (U, "SetFocus", w.HWND, [w.HWND]), (U, "IsWindow", B, [w.HWND]),
+            (U, "GetForegroundWindow", w.HWND, []), (U, "UnregisterHotKey", B, [w.HWND, I]), (U, "SetWindowDisplayAffinity", B, [w.HWND, w.DWORD]), (U, "SetFocus", w.HWND, [w.HWND]), (U, "IsWindow", B, [w.HWND]),
             (U, "GetWindowLongW", w.LONG, [w.HWND, I]), (U, "SetWindowLongW", w.LONG, [w.HWND, I, w.LONG]), (U, "GetCursorPos", B, [ctypes.POINTER(w.POINT)]),
             (U, "MonitorFromPoint", V, [w.POINT, w.DWORD]), (U, "GetMonitorInfoW", B, [V, ctypes.POINTER(Monitor)]), (U, "RegisterHotKey", B, [w.HWND, I, w.UINT, w.UINT]),
             (U, "PeekMessageW", B, [ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT, w.UINT]), (U, "DispatchMessageW", LRESULT, [ctypes.POINTER(w.MSG)]),
@@ -210,6 +212,7 @@ if sys.platform == "win32":
             self.hwnd = self.bits = self.dc = None
             self.places, self.rise, self.scale, self.corner = {}, 0.0, 1.0, (0, 0)
             self.press, self.moved, self.through = None, (0, 0), True
+            self.before, self.working = None, False
 
         def call(self):
             """Show him now, ready for typing. Used by his icon."""
@@ -262,6 +265,7 @@ if sys.platform == "win32":
                 if m.chime:
                     m.chime = False
                     self._sound()
+                self._task()
                 want = m.shown(now)
                 if want and not self.rise:
                     self._place()
@@ -327,13 +331,29 @@ if sys.platform == "win32":
 
         def _mouse(self):
             self.mind.hover = self._under()[0]
-            through = not self.mind.hover and not self.press
+            through = not self.mind.hover and not self.press or self.working and not self.mind.asks()
             if through != self.through:
                 self.through = through
                 style = U.GetWindowLongW(self.hwnd, -20)
                 U.SetWindowLongW(self.hwnd, -20, style & ~THROUGH if not through else style | THROUGH)
 
+        def _task(self):
+            """While he uses the laptop: the keyboard goes back to the other window, Esc stops him, and his own bar is not in his pictures."""
+            busy = bool(self.me.task)
+            if busy != self.working:
+                self.working = busy
+                U.SetWindowDisplayAffinity(self.hwnd, 0x11 if busy else 0)
+                if busy:
+                    U.RegisterHotKey(self.hwnd, 2, 0x4000, 0x1B)
+                else:
+                    U.UnregisterHotKey(self.hwnd, 2)
+            if busy and self.mind.focus and not self.mind.asks() and self.before and U.IsWindow(self.before):
+                U.SetForegroundWindow(self.before)
+
         def _front(self):
+            front = U.GetForegroundWindow()
+            if front and front != self.hwnd:
+                self.before = front
             U.ShowWindow(self.hwnd, 8)
             U.SetForegroundWindow(self.hwnd)
             U.SetFocus(self.hwnd)
@@ -383,7 +403,10 @@ if sys.platform == "win32":
             return U.DefWindowProcW(hwnd, msg, wp, lp)
 
         def _handled(self, msg, wp):
-            if msg == 0x312:                                   # the keys that call him
+            if msg == 0x312 and wp == 2:                       # Esc while he works
+                if self.me.task:
+                    self.me.task.stop()
+            elif msg == 0x312:                                 # the keys that call him
                 self.call()
                 if not self.me.awake:
                     Mind.later(self.me.wake)

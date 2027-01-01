@@ -77,6 +77,15 @@ def answer(text: str, mem, me: str):
     if re.search(r"\b(my orders|your orders|what orders)\b", t):
         o = mem.orders()
         return "say", ("Your orders: " + " ".join(f"{x['id']}. {x['text']}" + (f" at {x['time']}." if x["time"] else ".") for x in o)) if o else "You have given me no orders yet."
+    if re.search(r"\b(?:find|trace|where is|locate) my (?:lost )?(?:phone|mobile|iphone|android|tablet)\b", t):
+        return "do", "find_my_device", {"kind": "iphone" if "iphone" in t else "android"}
+    if re.search(r"\bwhere was (?:this|that|the|my) (?:photo|picture|image) taken\b|\btrace (?:this|that|the|my|a) (?:photo|picture|image)\b", t):
+        return "do", "photo_place", {}
+    if m := re.match(r"(?:trace|locate|find|show)(?: me)?(?: the)?(?: location (?:of|for))? (.+?)(?: on (?:the |a )?(?:google )?maps?)?$", t):
+        if re.search(r"\bmaps?$|^(?:trace|locate)\b|\blocation\b", t):
+            return "do", "find_place", {"place": m[1]}
+    if m := re.fullmatch(r"(?:open|start|launch) ([\w .+-]{2,40})", t):
+        return "do", "open_app", {"name": m[1]}
     if re.search(r"\bwhat (?:do|did) you (?:remember|know)\b|\bwho is\b|\bwhere is\b", t):
         hits = mem.search(t) or (mem.facts()[-12:] if re.search(r"\bremember\b", t) else [])
         return "say", " ".join(f["text"].rstrip(".") + "." for f in hits) if hits else "I remember nothing about that yet."

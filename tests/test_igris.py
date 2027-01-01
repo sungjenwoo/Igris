@@ -545,5 +545,161 @@ class DesktopBar(unittest.TestCase):
         self.assertGreater(sum(b > 0 for b in bits.raw[3::4]), 40000)
 
 
+class FakeHands:
+    """A laptop that only writes down what was done to it."""
+    def __init__(self, title="Google Maps - Google Chrome | Chrome_WidgetWin_1", names=(), moved=False):
+        self.title, self.names, self.moved, self.did, self.password = title, list(names), moved, [], False
+    def begin(self): pass
+    def window(self): return self.title
+    def look(self): return b"a picture"
+    def size(self): return 1920, 1080
+    def taken(self): return self.moved
+    def under(self, x, y): return {"name": self.names.pop(0) if self.names else "", "secret": False}
+    def secret(self): return self.password
+    def click(self, x, y, kind): self.did.append((kind, x, y))
+    def type(self, t): self.did.append(("type", t))
+    def key(self, k): self.did.append(("key", k))
+    def scroll(self, down, at): self.did.append(("scroll", down))
+    def page(self, u): self.did.append(("page", u))
+    def app(self, n): self.did.append(("app", n)); return "opened " + n
+
+
+def step(do, text="", x=500, y=500, target="", label="Working"): return calls("step", do=do, text=text, x=x, y=y, target=target, label=label)
+
+
+class ScreenAgent(Base):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(threading.Event, "wait", lambda ev, t=None, w=threading.Event.wait: w(ev, min(t, .01) if t else t))
+        p.start(); self.addCleanup(p.stop)
+        self.me.wake()
+
+    def work(self, hands, *steps, task="Find the nearest hospital on the map", yes=None):
+        f = self.brain("gemini", *steps)
+        a = core.agent.Agent(self.me, task, hands)
+        self.me.task = a
+        t = threading.Thread(target=a.run); t.start()
+        for _ in range(300):
+            if not t.is_alive():
+                break
+            if self.me.pending and yes is not None:
+                self.asked = self.me.pending["ask"]
+                self.me.answer(self.me.pending["id"], yes)
+            time.sleep(.01)
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        self.assertIsNone(self.me.task)
+        return f
+
+    def said(self): return self.me.mem.talk(1)[-1]["text"]
+
+    def test_a_whole_task(self):
+        h = FakeHands(names=["Hospitals"])
+        f = self.work(h, step("open_page", "https://www.google.com/maps/search/?api=1&query=hospital"), step("click", x=250, y=1000, target="Hospitals"),
+                      step("type", "near me"), step("key", "Enter"), step("done", "The nearest one is City Hospital."))
+        self.assertEqual(h.did, [("page", "https://www.google.com/maps/search/?api=1&query=hospital"), ("click", 480, 1079), ("type", "near me"), ("key", "enter")])
+        self.assertEqual(self.said(), "The nearest one is City Hospital.")
+        sent = f.seen[-1]["messages"][0]["content"]
+        self.assertTrue(sent[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertIn("4. key Enter", sent[0]["text"])
+
+    def test_it_asks_before_sending_and_keeps_to_a_no(self):
+        h = FakeHands(names=["Send"])
+        self.work(h, step("click", target="arrow"), yes=False)
+        self.assertEqual((h.did, self.asked), ([], 'Shall I press "Send"?'))
+        h = FakeHands(names=["Send"])
+        self.work(h, step("click", target="arrow"), step("done", "Sent."), yes=True)
+        self.assertEqual(h.did, [("click", 960, 540)])
+
+    def test_it_stays_out(self):
+        for h, s, why in ((FakeHands(title="HDFC NetBanking - Chrome | x"), step("click"), "stay away"), (FakeHands(names=["Pay now"]), step("click"), "never pay"),
+                          (FakeHands(), step("open_app", "Windows PowerShell"), "do not open"), (FakeHands(), step("open_page", "file:///C:/x"), "normal web pages"),
+                          (FakeHands(), step("type", "my password is tiger123"), "never type passwords"), (FakeHands(title="Sign in - Google | x"), step("type", "tiger"), "signing in"),
+                          (FakeHands(), step("key", "win+r"), "do not press"), (FakeHands(moved=True), step("click", target="Map"), "moved the mouse")):
+            self.work(h, s)
+            self.assertEqual(h.did, [], why)
+            self.assertIn(why, self.said())
+        h = FakeHands(); h.password = True
+        self.work(h, step("type", "tiger"))
+        self.assertEqual(h.did, [])
+
+    def test_it_gives_up_after_enough_steps(self):
+        h = FakeHands()
+        self.work(h, *[step("scroll_down")] * 15)
+        self.assertEqual(len(h.did), 15)
+        self.assertIn("still not finished", self.said())
+
+    def test_stop_works_while_it_waits(self):
+        a = core.agent.Agent(self.me, "x", FakeHands())
+        self.me.task = a
+        self.me.hear("stop")
+        self.assertTrue(a.halt.is_set())
+        self.me.task = None
+
+    def test_the_brain_needs_a_yes_to_start(self):
+        with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.hands, "Hands", FakeHands, create=True):
+            self.brain("gemini", calls("use_laptop", task="Open the map and look for a hospital"), step("done", "Done here."))
+            self.me.hear("look for a hospital on my laptop")
+            self.assertIn("Pictures of your screen go to Google Gemini", self.me.pending["ask"])
+            self.me.hear("yes")
+            for _ in range(200):
+                if not self.me.task: break
+                time.sleep(.01)
+        self.assertEqual(self.said(), "Done here.")
+
+    def test_only_a_brain_that_sees_gets_pictures(self):
+        self.brain("nvidia", says("hello"))
+        with self.assertRaises(core.NoBrain):
+            self.me.brain.ask([{"role": "user", "content": "x"}], see=True)
+
+
+class Places(Base):
+    def test_places_yes_people_no(self):
+        for t in ("trace the location of my neighbour", "where is my sister right now", "trace this phone number 9876543210", "locate +91 98765 43210", "find where she lives",
+                  "find the address of my ex", "trace this ip address", "track my wife on whatsapp", "show his house on the map", "where does my teacher live"):
+            with self.assertRaises(rules.Refused, msg=t):
+                rules.check_trace(t)
+        for t in ("trace Charminar Hyderabad", "where is the nearest police station", "find my phone", "locate the Army Public School Golconda", "trace the location of Gateway of India",
+                  "show Tirupati temple on the map", "where was this photo taken", "find the address of Apollo hospital", "where is the People's Plaza in Hyderabad"):
+            rules.check_trace(t)
+
+    def test_places_work_without_a_brain(self):
+        opened = []
+        self.me.wake()
+        with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.hands, "open_page", opened.append):
+            for t in ("trace the location of Charminar Hyderabad", "find Golconda Fort on the map", "find my phone", "trace my friend"):
+                self.me.hear(t)
+        self.assertEqual(opened, ["https://www.google.com/maps/search/?api=1&query=charminar%20hyderabad", "https://www.google.com/maps/search/?api=1&query=golconda%20fort",
+                                  "https://www.google.com/android/find"])
+        self.assertIn("do not find out where a person is", self.me.mem.talk(1)[-1]["text"])
+
+    def test_the_brain_cannot_reword_a_refused_order(self):
+        opened = []
+        self.brain("gemini", calls("find_place", place="12 Lake Road"), says("I do not do that."))
+        self.me.wake()
+        with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.hands, "open_page", opened.append):
+            self.me.hear("where does my teacher live")
+        self.assertEqual(opened, [])
+
+    def test_position_in_a_photo(self):
+        def photo(e):
+            import struct
+            n = {"<": b"II", ">": b"MM"}[e]
+            p = lambda f, *v: struct.pack(e + f, *v)
+            t = n + p("HI", 42, 8) + p("H", 1) + p("HHII", 0x8825, 4, 1, 26) + p("I", 0)
+            t += p("H", 4) + p("HHI", 1, 2, 2) + b"N\0\0\0" + p("HHII", 2, 5, 3, 80) + p("HHI", 3, 2, 2) + b"E\0\0\0" + p("HHII", 4, 5, 3, 104) + p("I", 0)
+            t += p("6I", 17, 1, 21, 1, 4100, 100) + p("6I", 78, 1, 28, 1, 2880, 100)
+            b = b"Exif\0\0" + t
+            return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(b) + 2) + b + b"\xff\xda"
+        for e in "<>":
+            self.assertEqual(core.places.position(photo(e)), (17.361389, 78.474667))
+        for bad in (b"", b"\x89PNG", photo("<")[:60], b"\xff\xd8\xff\xe0\0\x04ab\xff\xda"):
+            self.assertIsNone(core.places.position(bad))
+
+    def test_the_right_app(self):
+        apps = [{"Name": n, "AppID": n} for n in ("Chrome Remote Desktop", "Google Chrome", "Uninstall Chrome", "Notepad", "Notepad++ help")]
+        self.assertEqual([(core.hands.best_app(n, apps) or {}).get("Name") for n in ("chrome", "notepad", "word", "")], ["Google Chrome", "Notepad", None, None])
+
+
 if __name__ == "__main__":
     unittest.main()

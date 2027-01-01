@@ -22,3 +22,5 @@ jobs:
         run: python tests/desktop.py
       - name: Talk to the running Igris
         run: python tests/live.py
+      - name: Let him use the laptop
+        run: python tests/laptop.py

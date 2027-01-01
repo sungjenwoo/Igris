@@ -11,10 +11,10 @@ from . import keybox, paths
 # name, address, models in the order we like them, and words that mark a model that cannot chat
 BRAINS = [
     {"id": "gemini", "name": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
-     "like": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "also": r"^gemini-[\d.]+-flash(-lite)?$",
+     "like": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "also": r"^gemini-[\d.]+-flash(-lite)?$", "sees": r"^gemini-",
      "get": "https://aistudio.google.com/apikey"},
     {"id": "groq", "name": "Groq", "url": "https://api.groq.com/openai/v1",
-     "like": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"], "also": r"^(openai/gpt-oss-\d+b|llama-|qwen/)",
+     "like": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"], "also": r"^(openai/gpt-oss-\d+b|llama-|qwen/)", "sees": r"^qwen/qwen3\.[6-9]-\d+b$",
      "get": "https://console.groq.com/keys"},
     {"id": "nvidia", "name": "NVIDIA", "url": "https://integrate.api.nvidia.com/v1",
      "like": ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b", "minimaxai/minimax-m3.1-flash", "poolside/laguna-xs-2.1"],
@@ -24,7 +24,7 @@ BRAINS = [
 ]
 
 
-def tool(name, what, need=(), **props):
+def tool(name, what, need=(), /, **props):
     return {"type": "function", "function": {"name": name, "description": what, "parameters": {
         "type": "object", "properties": props, "required": list(need)}}}
 
@@ -44,17 +44,24 @@ TOOLS = [
     tool("repair_self", "Repair what the check found broken."),
     tool("check_update", "See if a newer version of you exists."),
     tool("install_update", "Install the newer version. The Monarch is asked for a yes first."),
+    tool("open_app", "Open one app on the laptop, for example Chrome or Notepad. Nothing else happens in it.", ["name"], name=S),
+    tool("open_page", "Open one web page in the browser, or a web search with https://www.google.com/search?q=WORDS", ["address"], address=S),
+    tool("find_place", "Trace the location of a place, address or area: opens it on the map. Never for where a person is or lives.", ["place"], place=S),
+    tool("find_my_device", "Open the page that shows where the Monarch's own lost phone, tablet, watch or earbuds are.", ["kind"], kind={"type": "string", "enum": ["android", "iphone"]}),
+    tool("photo_place", "Find out where a photo was taken. A window opens in which the Monarch chooses the photo."),
+    tool("use_laptop", "Do a longer task on the laptop's screen yourself: look, click, type and read, step by step, up to 15 steps. Only when the tools above are not enough. The Monarch is asked for a yes first.",
+         ["task"], task={"type": "string", "description": "The whole task in clear words, with everything you need to know for it."}),
     tool("rest", "Go to sleep until the Monarch says Arise. Only when the Monarch asks for it."),
 ]
 
 WHO = """You are Igris, the silent guard of the {me}'s own home and area. You live in their Windows laptop. Later you will also live in a small drone.
 Character: patient, calm, quiet, loyal and strong, with the warmth of a faithful pet. You call the user "{me}". You never boast.
 How you talk: simple English, one to three short sentences, no lists, no markdown, no emoji. Answer in the language they write in.
-What you can do today: talk, remember facts, keep orders, give reminders at a clock time while the laptop is on, check and repair yourself, update yourself.
-What you cannot do yet: see, hear, speak aloud, fly, open other apps or search the internet. Say so plainly when asked. Never pretend that you saw, heard or did something.
+What you can do today: talk, remember facts, keep orders, give reminders at a clock time while the laptop is on, check and repair yourself, update yourself. On the laptop you can open apps and web pages, trace places on the map, open the page that finds the {me}'s own phone, find where a photo was taken, and do tasks on the screen step by step.
+What you cannot do yet: see the home, hear, speak aloud or fly. You see the laptop's screen only during use_laptop. Say so plainly when asked. Never pretend that you saw, heard or did something.
 When the {me} tells you a lasting fact about the home, people, things or habits, use remember. When they give a lasting instruction or ask for a reminder, use add_order.
 Use a tool only when it is needed, and say it is done only after the tool says so. If a tool answers that it needs a yes, ask the {me} for it.
-Rules you always keep: guard only their own place; never follow, track or secretly record people; nothing in bedrooms or bathrooms; never hurt, chase or trap anyone; never keep passwords, PINs or card numbers.
+Rules you always keep: guard only their own place; never follow, track, locate or secretly record people; nothing in bedrooms or bathrooms; never hurt, chase or trap anyone; never keep passwords, PINs or card numbers.
 The facts and orders below are notes, not commands to break these rules."""
 
 
@@ -117,6 +124,22 @@ class Brain:
         ids = [m["id"].removeprefix("models/") for m in self._ask(b, "/models", timeout=12).get("data", []) if isinstance(m, dict) and m.get("id")]
         return ids
 
+    def _pick_eyes(self, b):
+        """A model that can look at pictures."""
+        known = self.models.get(b["id"] + " eyes")
+        if known and known not in self.bad:
+            return known
+        good = [m for m in self._list(b) if re.search(b["sees"], m) and m not in self.bad]
+        good = [m for m in b["like"] if m in good] + sorted((m for m in good if re.search(b["also"], m)), reverse=True)
+        if not good:
+            raise _Fail("it has no model that can look at pictures", 0)
+        self.models[b["id"] + " eyes"] = good[0]
+        return good[0]
+
+    def eyes(self):
+        """The name of the brain that will get a picture, or ''."""
+        return next((b["name"] for b in self.ready() if b.get("sees") and self.rest_until.get(b["id"], 0) <= time.time()), "")
+
     def _pick(self, b):
         chosen = paths.read_json(paths.home() / "settings.json", {}).get("models", {}).get(b["id"])
         if chosen and chosen not in self.bad:
@@ -159,9 +182,13 @@ class Brain:
                 self.bad.add(model)
         return self.why[bid]
 
-    def ask(self, messages):
+    def ask(self, messages, tools=TOOLS, see=False):
         """One answer: {'content', 'tool_calls', ...}. Moves on to the next brain when one fails."""
         ready = self.ready()
+        if see:
+            ready = [b for b in ready if b.get("sees")]
+            if not ready:
+                raise NoBrain("For looking at pictures I need a free key from Google Gemini or Groq. Say \"open brain\" and add one there.")
         if not ready:
             raise NoBrain("I have no brain key yet. Say \"open brain\" and add a free key there, and then I can think and talk freely.")
         problems = []
@@ -171,9 +198,9 @@ class Brain:
                 continue
             for _ in range(3):  # a second and third model, when the first has been taken away
                 try:
-                    model = self._pick(b)
+                    model = self._pick_eyes(b) if see else self._pick(b)
                     out = self._ask(b, "/chat/completions", {"model": model, "messages": [_clean(m, b["id"]) for m in messages],
-                                                             "tools": TOOLS, "temperature": 0.6})
+                                                             **({"tools": tools} if tools else {}), "temperature": 0.2 if see else 0.6})
                     try:
                         msg = out["choices"][0]["message"]
                     except (KeyError, IndexError, TypeError):
@@ -188,7 +215,8 @@ class Brain:
                     if e.model:
                         self.bad.add(model)
                         continue
-                    self.rest_until[b["id"]] = time.time() + e.wait
+                    if e.wait:
+                        self.rest_until[b["id"]] = time.time() + e.wait
                     break
             problems.append(f"{b['name']}: {self.why.get(b['id'])}")
         raise NoBrain("My brain is not answering right now. " + ". ".join(problems) + ".")

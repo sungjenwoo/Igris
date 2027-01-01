@@ -17,7 +17,7 @@ He needs Python 3.10 or newer. If it is missing, Igris.bat offers to install it.
 Igris is a steel visor with a red plume that floats over your other windows. He comes when he wakes and goes when he rests.
 
 - **Ctrl+Alt+I** wakes him and lets you type, whatever you are doing. His desktop icon shows him too.
-- **Esc** clears what you typed. Esc again lets him rest.
+- **Esc** stops him while he uses the laptop, and clears what you typed. Esc again lets him rest.
 - Drag him when he is in the way. Right-click him for his workspace or to switch him off.
 - What he says stands above the bar. Click it to see the next part or to close it. When he asks something, press **Yes** or **No**, or type it.
 
@@ -47,7 +47,23 @@ Type `open the workspace` to see it. There is no chat and there are no buttons i
 
 Without a key or without internet he still does all of the above. With a brain he also talks freely and understands your own words.
 
-He cannot see, hear, speak aloud or fly yet, and he says so.
+He cannot see your home, hear, speak aloud or fly yet, and he says so.
+
+## He uses your laptop
+
+| Say | What happens |
+| --- | --- |
+| `Trace the location of Golconda Fort` | The place opens on the map. |
+| `Where was this photo taken?` | You choose the photo. If the camera wrote the position into it, the exact place opens on the map. If not, his brain looks for signs and landmarks and makes a guess, and he says that it is a guess. Photos sent through WhatsApp have lost their position. |
+| `Find my phone` | Google's Find Hub opens (or Apple's page for an iPhone). You sign in there yourself. |
+| `Open Chrome` | He opens the app. |
+| `On my laptop, find the three nearest police stations and tell me their names` | He looks at the screen, clicks, types and reads, one step at a time, up to 15 steps. |
+
+For tasks on the screen he first asks for your yes. Then pictures of your screen go to Google Gemini or Groq while he works, so close private things first. **Esc**, `stop` or moving the mouse stops him. He asks again before he presses things like Send, Delete, Install or Sign in. He never pays, never types passwords, and stays away from bank, wallet, password and command windows.
+
+He finds places, not people. He does not look for where a person is or lives, by name, phone number, photo or internet address.
+
+These checks look for known words, window titles and button names, so they can miss something. Watch him while he works.
 
 ## Rules he cannot break
 
@@ -56,7 +72,9 @@ They are plain code in [`igris/rules.py`](igris/rules.py), and his brain cannot 
 - He guards only your own place. Orders to follow or secretly record a person, or to watch a bedroom, a bathroom or someone else's home, are refused.
 - He never hurts, chases or traps anyone.
 - Passwords, PINs, OTPs, card numbers and keys are hidden before anything is saved or sent.
-- Forgetting, cancelling an order, restoring a backup and updating wait for your yes.
+- He finds places, never where a person is or lives.
+- He never pays and never types passwords.
+- Using your laptop step by step, forgetting, cancelling an order, restoring a backup and updating wait for your yes.
 
 The filters look for known words and number shapes, so they can miss an unusual sentence. Please do not type secrets to him.
 

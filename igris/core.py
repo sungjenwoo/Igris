@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import VERSION, paths, repair, rules, simple
+from . import VERSION, agent, hands, paths, places, repair, rules, simple
 from .brain import Brain, NoBrain, prompt
 from .memory import Memory
 
@@ -19,6 +19,8 @@ class Igris:
     def __init__(self):
         self.mem = Memory()
         self.brain = Brain()
+        self.task = None               # the screen agent, while it works
+        self.words = ""                # what the Monarch said last
         self.awake = False
         self.voice = False             # True when the voice part runs
         self.mood = "resting"          # resting, calm, thinking
@@ -124,6 +126,8 @@ class Igris:
             return self.tell(" ".join(words))
 
     def rest(self):
+        if self.task:
+            self.task.stop()
         with self.busy:
             self.awake, self.pending = False, None
             self._mood("resting")
@@ -135,7 +139,10 @@ class Igris:
         text = rules.hide_secrets(" ".join(text.split())[:4000])
         if not text:
             return
+        if self.task and not self.pending and simple.command(text) in ("no", "rest"):  # "stop" works at once
+            return self.task.stop()
         with self.busy:
+            self.words = text
             self.send("talk", self.mem.say("me", text))
             try:
                 self._hear(text)
@@ -248,6 +255,13 @@ class Igris:
             ask = f"Version {self.new_version} is ready. Shall I update myself and start again?"
             if changed:
                 ask += f" You changed {len(changed)} of my files. They will be replaced, and I keep a copy of yours."
+        elif action == "use_laptop":
+            text, eyes = " ".join(str(args["task"]).split())[:600], self.brain.eyes()
+            if self.task:
+                return "I am still busy with the last task. Say stop if I should leave it."
+            if not hands.ready() or not eyes:
+                return "For that I need a Windows laptop." if not hands.ready() else "For that I need a brain that can look at pictures. Say \"open brain\" and add a free key from Google Gemini or Groq."
+            ask = f"Shall I use your laptop for this: {text.rstrip('.')}? Pictures of your screen go to {eyes} while I work. Press Esc or move the mouse to stop me."
         else:
             ask = "Shall I clear our whole talk? My memories and your orders stay." if action == "clear_talk" else \
                 "My memory needs to be brought back from the last good copy. Newer things may be missing. Shall I do it?"
@@ -265,6 +279,10 @@ class Igris:
                 self.send("state")
                 return self.tell("That question is closed. Ask me again if you still want it.")
             self.pending = None
+            if p["action"] == "step":
+                if self.task and self.task.reply:
+                    self.task.reply.put(yes)
+                return self.send("state")
             if not yes:
                 self.send("state")
                 return self.tell("Then I leave it as it is.")
@@ -276,6 +294,61 @@ class Igris:
                 return self.tell(self.do(p["action"], p["args"], said_yes=True))
             except rules.Refused as e:
                 return self.tell(str(e))
+
+    def ask_about_step(self, ask, seconds):
+        self._n += 1
+        self.pending = {"id": self._n, "action": "step", "args": {}, "text": None, "ask": ask, "until": time.time() + seconds}
+        self.send("state")
+
+    # ---- the laptop
+    def _do_open_app(self, a):
+        if not hands.ready():
+            return "I can open apps only on Windows."
+        name = hands.open_app(str(a["name"]))
+        return f"I opened {name}." if name else f"I found no app named {a['name']} on your laptop."
+
+    def _do_open_page(self, a):
+        if not hands.ready():
+            return "I can open pages only on Windows."
+        hands.open_page(str(a["address"]))
+        return "The page is open."
+
+    def _do_find_place(self, a):
+        rules.check_trace(self.words)  # also what the Monarch really said, not only how the brain put it
+        place = " ".join(str(a["place"]).split())[:200]
+        if not place:
+            return "Which place shall I look for?"
+        return f"Here is {place} on the map." if "open" in self._do_open_page({"address": places.on_map(place)}) else "I can open the map only on Windows."
+
+    def _do_find_my_device(self, a):
+        kind = "iphone" if str(a.get("kind")).lower() == "iphone" else "android"
+        rules.check_trace(self.words)
+        said = self._do_open_page({"address": places.FIND[kind]})
+        return "The page that finds your phone is open. Sign in there yourself, with the account that is on the phone." if "is open" in said else said
+
+    def _do_photo_place(self, a):
+        rules.check_trace(self.words)
+        if not hands.ready():
+            return "I can choose a photo only on Windows."
+        path = hands.choose_photo()
+        if not path:
+            return "You chose no photo."
+        with open(path, "rb") as f:
+            at = places.position(f.read(1_000_000))
+        if at:
+            hands.open_page(places.on_map(f"{at[0]},{at[1]}"))
+            return f"The camera wrote the place into this photo: {at[0]}, {at[1]}. It is open on the map."
+        place, clue = agent.guess_place(self.brain, hands.shrink(path))
+        if not place:
+            return "There is no position inside this photo, and I see nothing in it that tells me the place."
+        hands.open_page(places.on_map(place))
+        return f"There is no position inside this photo, so this is only my guess: {place}. {clue}"
+
+    def _do_use_laptop(self, a):
+        if self.task:
+            return "I am still busy with the last task."
+        agent.Agent(self, " ".join(str(a["task"]).split())[:600], hands.Hands()).start()
+        return "I am on it."
 
     def _do_remember(self, a):
         self.mem.remember(str(a["text"]), str(a.get("about", "other")))
