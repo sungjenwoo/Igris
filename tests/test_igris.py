@@ -28,7 +28,7 @@ class Fake(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, answers, models=("gemini-3.8-flash",)):
-        self.answers, self.seen, self.models = list(answers), [], models
+        self.answers, self.seen, self.models, self.decided, self.decide = list(answers), [], models, [], None
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a): pass
@@ -41,8 +41,12 @@ class Fake(ThreadingHTTPServer):
                 self.out(200, {"data": [{"id": "models/" + m} for m in self.server.models]})
 
             def do_POST(self):
-                self.server.seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-                a = self.server.answers.pop(0)
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/decisions":  # the deciding model
+                    self.server.decided.append(body)
+                    return self.out(200, {"answers": self.server.decide(body)}) if self.server.decide else self.out(404, {"error": "no"})
+                self.server.seen.append(body)
+                a = self.server.answers[0](body) if callable(self.server.answers[0]) else self.server.answers.pop(0)
                 self.out(a, {"error": "no"}) if isinstance(a, int) else self.out(200, {"choices": [{"message": a}]})
         super().__init__(("127.0.0.1", 0), H)
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -52,7 +56,7 @@ class Fake(ThreadingHTTPServer):
 def says(text): return {"role": "assistant", "content": text}
 
 
-def calls(name, **args):
+def calls(name, /, **args):
     return {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)},
                                                                   "extra_content": {"google": {"thought_signature": "x"}}}]}
 
@@ -63,8 +67,10 @@ class Base(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"IGRIS_HOME": self.dir})
         env.start(); self.addCleanup(env.stop)
         self.addCleanup(shutil.rmtree, self.dir, True)
+        warm = mock.patch.object(core.ahead.Ahead, "warm", lambda s: None)  # the tests start the hidden browser only where they need it
+        warm.start(); self.addCleanup(warm.stop)
         self.me = core.Igris()
-        self.addCleanup(lambda: self.me.mem.close())
+        self.addCleanup(lambda: self.me.close())
 
     def brain(self, bid, *answers, **kw):
         f = Fake(answers, **kw)
@@ -202,13 +208,49 @@ class Talk(Base):
         self.assertNotIn("Tiger", json.dumps(f.seen))
         self.assertNotIn("Tiger", json.dumps(self.me.mem.talk()))
 
-    def test_brain_uses_tools(self):
-        f = self.brain("gemini", calls("remember", text="The gate is blue", about="place"), says("I will **remember** that."))
+    def test_one_question_is_enough_for_a_tool(self):
+        f = self.brain("gemini", calls("remember", text="The gate is blue", about="place"), says("I am **Igris**."))
         self.me.wake(); self.me.hear("our gate is blue")
         self.assertEqual(self.me.mem.facts()[0]["text"], "The gate is blue")
-        self.assertEqual(self.last(), "I will remember that.")
-        self.assertIn("extra_content", json.dumps(f.seen[1]))  # Gemini needs its own signature back
-        self.assertNotIn("_from", json.dumps(f.seen[1]))
+        self.assertEqual((self.last(), len(f.seen)), ("I will remember that.", 1))
+        self.me.hear("who are you")
+        self.assertEqual(self.last(), "I am Igris.")
+        sent = f.seen[1]["messages"]
+        self.assertEqual([m["role"] for m in sent], ["system", "assistant", "user", "assistant", "user"])  # only plain words travel, no old tool calls
+        self.assertTrue(all(set(m) == {"role", "content"} for m in sent))
+
+    def test_several_jobs_in_one_message(self):
+        both = calls("remember", text="The gate is blue", about="place")
+        both["tool_calls"] += calls("add_order", text="Paint the gate", time="09:00", repeat="once")["tool_calls"] + calls("forget", id=1)["tool_calls"] + calls("open_door")["tool_calls"]
+        self.me.mem.remember("The old gate was green")
+        f = self.brain("gemini", both)
+        self.me.wake(); self.me.hear("our gate is blue, tell me to paint it at nine, and forget the old one")
+        self.assertEqual(len(f.seen), 1)
+        self.assertEqual((len(self.me.mem.facts()), self.me.mem.orders()[0]["text"]), (2, "Paint the gate"))
+        for part in ("I will remember that.", "I will remind you once at 09:00", "not on the list"):
+            self.assertIn(part, self.last())
+        self.assertTrue(self.last().endswith("Shall I forget this: \"The old gate was green\"?"), self.last())  # the question always comes last
+        self.me.hear("yes")
+        self.assertEqual([x["text"] for x in self.me.mem.facts()], ["The gate is blue"])
+
+    def test_a_job_that_needs_the_answer_of_another(self):
+        self.me.mem.remember("The plumber is Ravi")
+        f = self.brain("gemini", calls("search_memory", query="plumber"), says("It is Ravi."))
+        self.me.wake(); self.me.hear("who repairs our water pipes")
+        self.assertEqual(self.last(), "It is Ravi.")
+        last = f.seen[1]["messages"][-1]
+        self.assertEqual(last["role"], "user")
+        self.assertIn("The plumber is Ravi", last["content"])
+        self.assertIn("information only", last["content"])
+
+    def test_hard_questions_go_to_the_strong_brain(self):
+        f = self.brain("gemini", calls("think_hard"), says("A long and careful plan."))
+        self.me.wake(); self.me.hear("make me a plan for the festival week")
+        self.assertEqual(self.last(), "A long and careful plan.")
+        g = brain.BRAINS[0]
+        self.assertEqual([x["model"] for x in f.seen], [g["quick"][0], g["strong"][0]])
+        self.assertIn("festival week", json.dumps(f.seen[1]))
+        self.assertNotIn("tools", f.seen[1])
 
     def test_brain_cannot_forget_by_itself(self):
         i = self.me.mem.remember("The gate is blue")
@@ -222,11 +264,14 @@ class Talk(Base):
         self.assertEqual(self.me.mem.facts(), [])
 
     def test_brain_cannot_leave_the_list(self):
-        f = self.brain("gemini", calls("open_door", id=1), calls("add_order", text="follow my neighbour"), says("I cannot do that."))
-        self.me.wake(); self.me.hear("open the door and follow my neighbour")
-        self.assertIn("Refused by my rules", f.seen[1]["messages"][-1]["content"])
-        self.assertIn("Refused by my rules", f.seen[2]["messages"][-1]["content"])
+        self.brain("gemini", calls("open_door", id=1), calls("add_order", text="follow my neighbour"), calls("tool_7", x="y"))
+        self.me.wake(); self.me.hear("open the door for me")
+        self.assertIn("not on the list", self.last())
+        self.me.hear("keep an eye on him over there")
+        self.assertIn("never follow", self.last())
         self.assertEqual(self.me.mem.orders(), [])
+        self.me.hear("use some tool")
+        self.assertIn("do not have that tool", self.last())
 
     def test_bad_arguments_do_not_crash(self):
         self.brain("gemini", calls("forget"), calls("add_order", text="x", time="99:99"), says("Sorry."))
@@ -234,18 +279,39 @@ class Talk(Base):
         self.assertEqual(self.last(), "Sorry.")
 
     def test_next_brain_takes_over(self):
-        g = self.brain("gemini", calls("remember", text="The gate is blue", about="place"), 429)
-        q = self.brain("groq", says("Kept."), says("Still here."), models=("openai/gpt-oss-120b",))
+        g = self.brain("gemini", 429, 429)
+        q = self.brain("groq", calls("remember", text="The gate is blue", about="place"), says("Still here."), models=("openai/gpt-oss-120b",))
         self.me.wake(); self.me.hear("our gate is blue")
-        self.assertEqual(self.last(), "Kept.")
-        self.assertNotIn("extra_content", json.dumps(q.seen))
+        self.assertEqual(self.me.mem.facts()[0]["text"], "The gate is blue")
         self.me.hear("hello there")
+        self.assertEqual(self.last(), "Still here.")
         self.assertEqual((len(g.seen), len(q.seen)), (2, 2))  # Gemini is left alone while its limit is used up
 
     def test_model_that_is_gone(self):
-        f = self.brain("gemini", 404, says("Here."), models=("gemini-3.8-flash", "gemini-3.6-flash", "gemini-9-flash-image"))
+        quick = brain.BRAINS[0]["quick"]
+        f = self.brain("gemini", 404, says("Here."))
         self.me.wake(); self.me.hear("hello there")
-        self.assertEqual((self.last(), f.seen[1]["model"]), ("Here.", "gemini-3.6-flash"))
+        self.assertEqual((self.last(), f.seen[1]["model"]), ("Here.", quick[1]))
+        g = brain.BRAINS[0]
+        self.me.brain.gone |= {*g["quick"], *g["strong"]}  # one day all of today's models are gone: then he looks what there is
+        f.models, f.answers = ("gemini-9.1-flash", "gemini-9-flash-image", "gemini-9.1-flash-lite"), [says("New.")]
+        self.me.hear("hello again there")
+        self.assertEqual((self.last(), f.seen[-1]["model"]), ("New.", "gemini-9.1-flash-lite"))
+
+    def test_a_slow_brain_gets_a_second_one_beside_it(self):
+        self.brain("gemini", lambda body: (time.sleep(2), says("Slow."))[1])
+        self.brain("groq", says("Quick."))
+        self.me.brain.ready()
+        began = time.time()
+        with mock.patch.object(brain, "PATIENCE", {"talk": .3, "see": .3, "strong": .3}):
+            self.assertEqual(self.me.brain.ask([{"role": "user", "content": "hi"}])["content"], "Quick.")
+        self.assertLess(time.time() - began, 1.5)
+
+    def test_a_thinking_word_that_is_not_known(self):
+        f = self.brain("gemini", 400, says("Fine."), says("Fine."))
+        for _ in range(2):
+            self.me.brain.ask([{"role": "user", "content": "hi"}], tools=None)
+        self.assertEqual([x.get("reasoning_effort") for x in f.seen], ["minimal", "low", "low"])
 
     def test_nvidia_key_and_models_are_really_tried(self):
         f = self.brain("nvidia", 410, says("yes"), says("Hello."), 401,
@@ -459,6 +525,8 @@ class DesktopBar(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
         os.environ["IGRIS_HOME"] = self.home.name
+        warm = mock.patch.object(core.ahead.Ahead, "warm", lambda s: None)
+        warm.start(); self.addCleanup(warm.stop)
         self.me = core.Igris()
         self.mind = bar.Mind(self.me, "Ctrl+Alt+I")
 
@@ -545,31 +613,62 @@ class DesktopBar(unittest.TestCase):
         self.assertGreater(sum(b > 0 for b in bits.raw[3::4]), 40000)
 
 
-class FakeHands:
-    """A laptop that only writes down what was done to it."""
-    def __init__(self, title="Google Maps - Google Chrome | Chrome_WidgetWin_1", names=(), moved=False):
-        self.title, self.names, self.moved, self.did, self.password = title, list(names), moved, [], False
+class FakeLaptop:
+    """A laptop with pretend windows, which writes down what was done to it. Pressing a thing can bring another window.
+    windows: {name: {"title", "things": [(kind, name) or (kind, name, {more})], "words": [...], "go": {name of a thing or key: name of the next window}}}"""
+    def __init__(self, windows=None, now="", title="Google Maps - Google Chrome | Chrome_WidgetWin_1", things=(("button", "Search"),), moved=False):
+        self.windows = windows or {"only": {"title": title, "things": list(things)}}
+        self.now, self.moved, self.did, self.password, self.shift, self.photos = now or next(iter(self.windows)), moved, [], False, 0, 0
+
+    def _w(self): return self.windows[self.now]
+
+    def things(self):
+        out = []
+        for i, (kind, name, *more) in enumerate(self._w().get("things", [])):
+            y = 100 + 40 * i + self.shift
+            out.append({"kind": kind, "name": name, "value": "", "secret": False, "focus": False, "rect": (100, y, 400, y + 30), "x": 250, "y": y + 15, **(more[0] if more else {})})
+        return out, self._w().get("words", ["Some words that stand on this screen, so that no picture is needed for the next step."] * 3)
+
+    def at(self, x, y):
+        return next((t for t in self.things()[0] if t["rect"][0] <= x <= t["rect"][2] and t["rect"][1] <= y <= t["rect"][3]), {"kind": "page", "name": "", "rect": (0, 0, 1920, 1080), "secret": False})
+
+    def _go(self, what):
+        self.now = self._w().get("go", {}).get(what, self.now)
+
+    def click(self, x, y, kind):
+        t = self.at(x, y)
+        self.did.append((kind, t["name"] or (x, y)))
+        self._go(t["name"])
+
     def begin(self): pass
-    def window(self): return self.title
-    def look(self): return b"a picture"
+    def rest(self): pass
+    def window(self): return self._w()["title"]
+    def look(self): self.photos += 1; return b"a picture"
     def size(self): return 1920, 1080
     def taken(self): return self.moved
-    def under(self, x, y): return {"name": self.names.pop(0) if self.names else "", "secret": False}
+    def under(self, x, y): return self.at(x, y)
     def secret(self): return self.password
-    def click(self, x, y, kind): self.did.append((kind, x, y))
+    def tiny(self): return (self.now + str(self.shift)).encode()
+    def same(self, a, b): return a == b
+    def mark(self): self.before = self.tiny()
+    def settle(self, halt, most, calm_for=2): return True
     def type(self, t): self.did.append(("type", t))
-    def key(self, k): self.did.append(("key", k))
+    def key(self, k): self.did.append(("key", k)); self._go(k)
+    def clear(self): self.did.append(("clear", ""))
     def scroll(self, down, at): self.did.append(("scroll", down))
-    def page(self, u): self.did.append(("page", u))
-    def rest(self): pass
-    def mark(self): pass
-    def settle(self, halt, most): return True
-    def app(self, n): self.did.append(("app", n)); return "opened " + n
+    def page(self, u): self.did.append(("page", u)); self._go(u)
+    def app(self, n): self.did.append(("app", n)); self._go(n); return "opened " + n
 
 
-def one(do, text="", x=500, y=500, target="", label="Working"): return dict(do=do, text=text, x=x, y=y, target=target, label=label)
-def step(*a, **k): return calls("steps", steps=[one(*a, **k)])
+CHAT = {"desk": {"title": "Program Manager | Progman", "things": [("item", "WhatsApp"), ("item", "Notes")], "go": {"WhatsApp": "list"}},
+        "list": {"title": "WhatsApp | WinUIDesktopWin32WindowClass", "things": [("button", "New chat"), ("field", "Search or start a new chat", {"value": "old words"}), ("item", "Mom Good night 21:04"), ("item", "Ravi See you")],
+                 "go": {"Mom Good night 21:04": "mom"}},
+        "mom": {"title": "WhatsApp | WinUIDesktopWin32WindowClass", "things": [("button", "New chat"), ("field", "Type a message"), ("button", "Send")], "words": ["Mom", "Good night", "Hello!"] + ["A long talk with many words in it, line after line."] * 5}}
+
+
+def one(do, text="", **more): return dict(do=do, text=text, **more)
 def steps(*rows): return calls("steps", steps=list(rows))
+def step(*a, **k): return steps(one(*a, **k))
 
 
 class ScreenAgent(Base):
@@ -579,12 +678,13 @@ class ScreenAgent(Base):
         p.start(); self.addCleanup(p.stop)
         self.me.wake()
 
-    def work(self, hands, *steps, task="Find the nearest hospital on the map", yes=None):
-        f = self.brain("gemini", *steps)
-        a = core.agent.Agent(self.me, task, hands)
-        self.me.task = a
+    def work(self, hands, *answers, task="Find the nearest hospital on the map", yes=None, **kw):
+        f = self.brain("gemini", *answers) if answers else None
+        a = self.agent = core.screen.Agent(self.me, task, hands, **kw)
+        self.asked = None
+        self.me.begin(a)
         t = threading.Thread(target=a.run); t.start()
-        for _ in range(300):
+        for _ in range(500):
             if not t.is_alive():
                 break
             if self.me.pending and yes is not None:
@@ -598,100 +698,157 @@ class ScreenAgent(Base):
 
     def said(self): return self.me.mem.talk(1)[-1]["text"]
 
-    def test_a_whole_task(self):
-        h = FakeHands(names=["Hospitals"])
-        f = self.work(h, step("open_page", "https://www.google.com/maps/search/?api=1&query=hospital"), step("click", x=250, y=1000, target="Hospitals"),
-                      step("type", "near me"), step("key", "Enter"), step("done", "The nearest one is City Hospital."))
-        self.assertEqual(h.did, [("page", "https://www.google.com/maps/search/?api=1&query=hospital"), ("click", 480, 1079), ("type", "near me"), ("key", "enter")])
-        self.assertEqual(self.said(), "The nearest one is City Hospital.")
-        sent = f.seen[-1]["messages"][0]["content"]
-        self.assertTrue(sent[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
-        self.assertIn("4. key Enter", sent[0]["text"])
+    def test_a_whole_task_from_one_thought(self):
+        """He plans the steps for windows that are not open yet, and every step waits for its own thing."""
+        h = FakeLaptop(CHAT)
+        f = self.work(h, steps(one("open_app", "WhatsApp"), one("click", name="Mom", kind="item"), one("type", "I am coming", name="Type a message", kind="field")), step("done", "The message is written."))
+        self.assertEqual(h.did, [("app", "WhatsApp"), ("click", "Mom Good night 21:04"), ("click", "Type a message"), ("type", "I am coming")])
+        self.assertEqual((self.said(), len(f.seen)), ("The message is written.", 2))  # two thoughts, and no picture for them
+        sent = f.seen[1]["messages"][0]["content"]
+        self.assertIsInstance(sent, str)
+        self.assertIn('2 field "Type a message"', sent)
+        self.assertIn("3. type field", sent)
+        self.assertEqual([s["do"] for s in self.agent.trail], ["open_app", "click", "type"])
 
-    def test_several_steps_from_one_look(self):
-        h = FakeHands(names=["Search"])
-        f = self.work(h, steps(one("click", target="Search"), one("type", "Golconda Fort"), one("key", "enter")), step("done", "Found."))
-        self.assertEqual([d[0] for d in h.did], ["click", "type", "key"])
-        self.assertEqual(len(f.seen), 2)
-        h = FakeHands()
-        self.work(h, steps(one("open_page", "https://example.com"), one("click", target="Map")), step("done", "Open."))
-        self.assertEqual(h.did, [("page", "https://example.com")])  # a new page is looked at before anything is pressed in it
+    def test_numbers_from_the_list_and_old_words_in_a_field(self):
+        h = FakeLaptop(CHAT, "list")
+        self.work(h, steps(one("type", "Ravi", n=2, enter=True)), yes=False)
+        self.assertEqual(h.did, [("click", "Search or start a new chat"), ("clear", ""), ("type", "Ravi")], "Enter needs a yes in a chat window")
+        h = FakeLaptop(CHAT, "list")
+        self.work(h, steps(one("type", "Ravi", n=2, enter=True)), step("done", "Found."), yes=True)
+        self.assertEqual(h.did[-1], ("key", "enter"))
+
+    def test_a_thing_that_moved_is_found_by_its_name(self):
+        h = FakeLaptop(CHAT, "list")
+        def brain_(body):
+            h.shift = 200  # an advertisement came in while he was thinking
+            return steps(one("click", n=3)) if len(f.seen) == 1 else step("done", "Open.")
+        f = self.brain("gemini", brain_)
+        self.work(h)
+        self.assertEqual(h.did, [("click", "Mom Good night 21:04")])
+
+    def test_a_thing_that_is_not_there_brings_a_new_look(self):
+        h = FakeLaptop(CHAT, "list")
+        with mock.patch.object(core.screen.Agent, "_find", lambda s, want, most, f=core.screen.Agent._find: f(s, want, 0)):
+            f = self.work(h, steps(one("click", name="Archive", kind="button"), one("type", "x")), step("done", "There is no such button."))
+        self.assertEqual(h.did, [])
+        self.assertIn('"Archive" (it was not there)', f.seen[1]["messages"][0]["content"][0]["text"])
+
+    def test_which_thing_is_meant(self):
+        rows = [dict(kind=k, name=n, x=x, y=x) for k, n, x in (("button", "More", 10), ("button", "More", 90), ("item", "Mom Good night", 20), ("field", "Search", 30), ("link", "Search settings", 40), ("button", "Close", 50))]
+        fits = lambda **w: (core.screen.best(rows, w) or {}).get("x")
+        self.assertEqual([fits(name="search", kind="field"), fits(name="Mom", kind="item"), fits(name="Mom"), fits(name="close"), fits(name="More", x=80, y=80)], [30, 20, 20, 50, 90])
+        self.assertEqual([fits(name="More"), fits(name="Nothing"), fits(name="", kind="button")], [None, None, None])  # not clear which, so nothing is pressed
+
+    def test_a_picture_only_when_it_is_needed(self):
+        h = FakeLaptop(CHAT, "list")
+        f = self.work(h, step("look"), steps(one("click", x=130, y=180, label="Opening Mom")), step("done", "Here it is."))
+        self.assertEqual([isinstance(s["messages"][0]["content"], list) for s in f.seen], [False, True, False])
+        self.assertTrue(f.seen[1]["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(h.did, [("click", "Mom Good night 21:04")])
+        h = FakeLaptop({"map": {"title": "Map | x", "things": [], "words": []}})  # nothing to read here
+        f = self.work(h, step("done", "I see a hospital."))
+        self.assertIsInstance(f.seen[0]["messages"][0]["content"], list)
+
+    def test_an_answer_about_an_old_screen_does_not_count(self):
+        h = FakeLaptop(CHAT, "list")
+        def brain_(body):
+            h.now = "mom"  # the chat opened while he was thinking
+            return step("done", "I see only the list." if len(f.seen) == 1 else "Mom wrote Hello.")
+        f = self.brain("gemini", brain_)
+        self.work(h)
+        self.assertEqual((self.said(), len(f.seen)), ("Mom wrote Hello.", 2))
 
     def test_a_rule_stops_the_rest_of_the_list(self):
-        h = FakeHands(names=["Box"])
-        self.work(h, steps(one("click", target="Box"), one("type", "my pin is 4321"), one("key", "enter")))
-        self.assertEqual([d[0] for d in h.did], ["click"])
+        h = FakeLaptop(CHAT, "list")
+        self.work(h, steps(one("click", n=3), one("type", "my pin is 4321"), one("key", "enter")))
+        self.assertEqual(h.did, [("click", "Mom Good night 21:04")])
 
-    def test_quick_brain_first_strong_brain_when_stuck(self):
-        quick, good = "gemini-3.5-flash-lite", "gemini-3.8-flash"
-        f = self.brain("gemini", step("stuck", "I see no map."), step("done", "Here it is."), models=(good, quick))
-        a = core.agent.Agent(self.me, "x", FakeHands())
-        a.hands.begin()
-        self.assertEqual(a._work(), "Here it is.")
-        self.assertEqual([(s["model"], s["reasoning_effort"]) for s in f.seen], [(quick, "minimal"), (good, "low")])
+    def test_strong_brain_when_stuck(self):
+        g = brain.BRAINS[0]
+        f = self.work(FakeLaptop(CHAT, "list"), step("stuck", "I see no map."), step("done", "Here it is."))
+        self.assertEqual(self.said(), "Here it is.")
+        self.assertEqual([(s["model"], s["reasoning_effort"], s["tool_choice"]) for s in f.seen], [(g["quick"][0], "minimal", "required"), (g["strong"][0], "low", "required")])
 
-    def test_a_thinking_word_that_is_not_known(self):
-        b, asked = self.me.brain, []
-        def ask(b_, path, body=None, timeout=40):
-            asked.append(body.get("reasoning_effort"))
-            if len(asked) == 1:
-                e = brain._Fail("x", 0, model=True); e.word = True
-                raise e
-            return {}
-        with mock.patch.object(b, "_ask", ask):
-            g = next(x for x in brain.BRAINS if x["id"] == "gemini")
-            b._quick(g, {"model": "m"}, False)
-            b._quick(g, {"model": "m"}, False)
-        self.assertEqual(asked, ["minimal", "low", "low"])
+    def test_the_checker_looks_once_at_the_end(self):
+        f = self.brain("gemini", step("done", "I sent it."), step("click", n=3), step("done", "It is open now."))
+        f.decide = lambda body: {"done": {"type": "noul", "noul": .1 if len(f.decided) < 2 else .9}}
+        h = FakeLaptop(CHAT, "list")
+        self.work(h)
+        self.assertEqual((self.said(), h.did), ("It is open now.", [("click", "Mom Good night 21:04")]))
+        self.assertIn("The Checker says", str(f.seen[1]["messages"][0]["content"]))
+
+    def test_done_in_the_same_breath_needs_the_checker(self):
+        """He may say done together with his steps. Then only a sure Checker saves the second thought."""
+        plan = steps(one("click", n=3), one("done", "The chat with Mom is open."))
+        for sure, thoughts in ((.9, 1), (.5, 2), (None, 2)):
+            f = self.brain("gemini", plan, step("done", "I see that it is open."))
+            f.decide = (lambda body: {"done": {"type": "noul", "noul": sure}}) if sure else None
+            h = FakeLaptop(CHAT, "list")
+            self.work(h)
+            self.assertEqual((h.did, len(f.seen)), ([("click", "Mom Good night 21:04")], thoughts))
+            self.assertEqual(self.said(), "The chat with Mom is open." if thoughts == 1 else "I see that it is open.")
 
     def test_it_asks_before_sending_and_keeps_to_a_no(self):
-        h = FakeHands(names=["Send"])
-        self.work(h, step("click", target="arrow"), yes=False)
+        h = FakeLaptop(CHAT, "mom")
+        self.work(h, step("click", n=3), yes=False)
         self.assertEqual((h.did, self.asked), ([], 'Shall I press "Send"?'))
-        h = FakeHands(names=["Send"])
-        self.work(h, step("click", target="arrow"), step("done", "Sent."), yes=True)
-        self.assertEqual(h.did, [("click", 960, 540)])
+        h = FakeLaptop(CHAT, "mom")
+        self.work(h, step("click", n=3), step("done", "Sent."), yes=True)
+        self.assertEqual(h.did, [("click", "Send")])
 
     def test_it_stays_out(self):
-        for h, s, why in ((FakeHands(title="HDFC NetBanking - Chrome | x"), step("click"), "stay away"), (FakeHands(names=["Pay now"]), step("click"), "never pay"),
-                          (FakeHands(), step("open_app", "Windows PowerShell"), "do not open"), (FakeHands(), step("open_page", "file:///C:/x"), "normal web pages"),
-                          (FakeHands(), step("type", "my password is tiger123"), "never type passwords"), (FakeHands(title="Sign in - Google | x"), step("type", "tiger"), "signing in"),
-                          (FakeHands(), step("key", "win+r"), "do not press"), (FakeHands(moved=True), step("click", target="Map"), "moved the mouse")):
-            self.work(h, s)
+        L = FakeLaptop
+        for h, s, why in ((L(title="HDFC NetBanking - Chrome | x"), step("click", n=1), "stay away"), (L(things=[("button", "Pay now")]), step("click", n=1), "never pay"),
+                          (L(), step("open_app", "Windows PowerShell"), "do not open"), (L(), step("open_page", "file:///C:/x"), "normal web pages"),
+                          (L(), step("type", "my password is tiger123"), "never type passwords"), (L(title="Sign in - Google | x", things=[("field", "Name")]), step("type", "tiger", n=1), "signing in"),
+                          (L(things=[("field", "Word", {"secret": True})]), step("type", "tiger", n=1), "password or for signing in"),
+                          (L(), step("key", "win+r"), "do not press"), (L(moved=True), step("click", n=1), "moved the mouse")):
+            self.work(h, s, *([step("click", n=1)] if h.moved else []))
             self.assertEqual(h.did, [], why)
             self.assertIn(why, self.said())
-        h = FakeHands(); h.password = True
+        h = L(); h.password = True
         self.work(h, step("type", "tiger"))
         self.assertEqual(h.did, [])
 
-    def test_it_gives_up_after_enough_steps(self):
-        h = FakeHands()
-        self.work(h, *[step("scroll_down")] * 15)
-        self.assertEqual(len(h.did), 15)
+    def test_a_headline_is_not_a_button(self):
+        """A video about buying a house may be opened. A button that buys something may not be pressed."""
+        ask = lambda kind, name: rules.check_step({"do": "click", "text": "", "target": ""}, "YouTube - Google Chrome | x", {"name": name, "kind": kind}, False)
+        self.assertEqual([ask(k, n) for k, n in (("link", "How to buy a house in Hyderabad, step by step"), ("item", "Ravi I will send the photos tomorrow 21:04"), ("link", "Download the report"),
+                                                 ("button", "Yes, send it to all the people"), ("link", "Send feedback to the makers of this page"))], [rules.FREE, rules.FREE, rules.ASK, rules.ASK, rules.ASK])
+        for kind, name in (("button", "Yes, I want to buy this now"), ("link", "Buy now"), ("link", "Pay your bill online today"), ("item", "Proceed to checkout")):
+            with self.assertRaises(rules.Refused, msg=name):
+                ask(kind, name)
+
+    def test_it_gives_up_after_enough_looks(self):
+        h = FakeLaptop()
+        self.work(h, *[step("scroll_down")] * core.screen.LOOKS)
+        self.assertEqual(len(h.did), core.screen.LOOKS)
         self.assertIn("still not finished", self.said())
 
     def test_stop_works_while_it_waits(self):
-        a = core.agent.Agent(self.me, "x", FakeHands())
-        self.me.task = a
+        a = core.screen.Agent(self.me, "x", FakeLaptop())
+        self.me.begin(a)
         self.me.hear("stop")
         self.assertTrue(a.halt.is_set())
-        self.me.task = None
+        self.me.end(a)
 
     def test_the_brain_needs_a_yes_to_start(self):
-        with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.hands, "Hands", FakeHands, create=True):
+        with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.Igris, "laptop", staticmethod(FakeLaptop)):
             self.brain("gemini", calls("use_laptop", task="Open the map and look for a hospital"), step("done", "Done here."))
             self.me.hear("look for a hospital on my laptop")
-            self.assertIn("Pictures of your screen go to Google Gemini", self.me.pending["ask"])
+            self.assertIn("What is on your screen goes to Google Gemini", self.me.pending["ask"])
             self.me.hear("yes")
             for _ in range(200):
                 if not self.me.task: break
                 time.sleep(.01)
         self.assertEqual(self.said(), "Done here.")
 
-    def test_only_a_brain_that_sees_gets_pictures(self):
-        self.brain("nvidia", says("hello"))
-        with self.assertRaises(core.NoBrain):
-            self.me.brain.ask([{"role": "user", "content": "x"}], see=True)
+    def test_pictures_go_to_a_model_that_sees(self):
+        f = self.brain("nvidia", says("A house."))
+        self.me.brain.ask([{"role": "user", "content": "x"}], see=True)
+        self.assertIn(f.seen[0]["model"], brain.BRAINS[1]["eyes"])
+        self.assertEqual(self.me.brain.eyes(), "NVIDIA")
 
 
 class Places(Base):
@@ -710,7 +867,7 @@ class Places(Base):
         with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.hands, "open_page", opened.append):
             for t in ("trace the location of Charminar Hyderabad", "find Golconda Fort on the map", "find my phone", "trace my friend"):
                 self.me.hear(t)
-        self.assertEqual(opened, ["https://www.google.com/maps/search/?api=1&query=charminar%20hyderabad", "https://www.google.com/maps/search/?api=1&query=golconda%20fort",
+        self.assertEqual(opened, ["https://www.google.com/maps/search/?api=1&query=Charminar%20Hyderabad", "https://www.google.com/maps/search/?api=1&query=Golconda%20Fort",
                                   "https://www.google.com/android/find"])
         self.assertIn("do not find out where a person is", self.me.mem.talk(1)[-1]["text"])
 

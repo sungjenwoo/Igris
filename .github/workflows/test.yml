@@ -14,7 +14,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m unittest discover tests -v
+      - name: All tests, several groups at the same time
+        run: python tests/all.py
+        timeout-minutes: 8
       - name: Start him the way a person does
         shell: cmd
         run: call Igris.bat --no-window

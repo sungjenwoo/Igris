@@ -77,13 +77,13 @@ $('meform').onsubmit = async e => {
 
 // repair
 const job = (id, path) => { $(id).onclick = async () => {
-  for (const b of ['docheck', 'dorepair', 'doupdate']) $(b).disabled = true;
+  for (const b of ['docheck', 'dorepair', 'doupdate', 'dotricks']) $(b).disabled = true;
   $('healthsay').textContent = 'Looking.';
   try { $('healthsay').textContent = (await post(path)).text; if (path === 'check_update' && state.new_version) { await post('install_update'); open(''); } }
   catch (x) { $('healthsay').textContent = x.message; }
-  for (const b of ['docheck', 'dorepair', 'doupdate']) $(b).disabled = false;
+  for (const b of ['docheck', 'dorepair', 'doupdate', 'dotricks']) $(b).disabled = false;
 }; };
-job('docheck', 'check_self'); job('dorepair', 'repair_self'); job('doupdate', 'check_update');
+job('docheck', 'check_self'); job('dorepair', 'repair_self'); job('doupdate', 'check_update'); job('dotricks', 'test_tricks');
 
 // brain
 const brains = rows => {
@@ -109,6 +109,28 @@ const brains = rows => {
   }
 };
 
+// what he sees: the pages of his hidden helpers, or the screen he works on. Each picture asks for the next one when it has arrived.
+let gone = 0;
+const look = (img, n) => {
+  const next = new Image();
+  next.onload = () => { if (!img.isConnected) return; img.src = next.src; img.parentElement.classList.add('seen'); setTimeout(() => look(img, n), 350); };
+  next.onerror = () => { if (img.isConnected) setTimeout(() => look(img, n), 500); };
+  next.src = '/api/eye/' + n + '?' + Date.now();
+};
+const eyes = labels => {
+  const box = $('panes');
+  clearTimeout(gone);
+  if (!labels.length) { gone = setTimeout(() => { box.replaceChildren(); box.hidden = true; $('blind').hidden = false; }, 1200); return; }
+  box.hidden = false; $('blind').hidden = true;
+  while (box.children.length > labels.length) box.lastChild.remove();
+  labels.forEach((label, n) => {
+    let f = box.children[n];
+    if (!f) { f = el('figure'); const img = el('img'); img.alt = ''; f.append(img, el('figcaption')); box.append(f); look(img, n); }
+    if (f.lastChild.textContent !== label) f.lastChild.textContent = label;
+  });
+  box.dataset.n = Math.min(labels.length, 4);
+};
+
 const draw = s => {
   const asked = state?.pending?.id;
   state = {...state, ...s};
@@ -116,7 +138,11 @@ const draw = s => {
   $('call').textContent = s.voice ? 'Say Arise' : 'Type Arise, then press Enter';
   if (s.pending && s.pending.id !== asked) ask(); else if (!s.pending && asked) hush();
   list($('facts'), s.facts, 'Nothing yet. Tell him something about your home.', f => item(f.text, {place: 'Place', person: 'Person', thing: 'Thing', habit: 'Habit', other: 'Other'}[f.about], remove('Forget', () => post('forget', {id: f.id}))));
-  list($('orderlist'), s.orders, 'No orders yet.', o => item(o.text, o.time ? (o.repeat === 'daily' ? 'Every day at ' : 'Once at ') + o.time : 'Always', remove('Cancel', () => post('cancel_order', {id: o.id}))));
+  list($('orderlist'), s.orders, 'No orders yet.', o => item(o.text, o.time ? (o.repeat === 'daily' ? 'Every day at ' : o.day ? 'On ' + o.day + ' at ' : 'Once at ') + o.time : 'Always', remove('Cancel', () => post('cancel_order', {id: o.id}))));
+  list($('toollist'), s.tools, 'No tools yet. They come by themselves when something took long.', t => item(t.name, 'Say "' + t.say + '". Used ' + t.uses + (t.uses === 1 ? ' time' : ' times') + (t.seconds ? ', ' + t.seconds + ' seconds instead of ' + t.before : '') + '.', remove('Forget', () => post('forget_tool', {id: t.id}))));
+  list($('speedlist'), s.speed, 'Nothing measured yet.', r => item(r[0], '', el('b', r[1] + ' s')));
+  eyes(s.sees || []);
+  $('owl').checked = s.owl;
   list($('rulelist'), s.rules, '', r => item(r[0], r[1]));
   list($('healthlist'), s.health, 'Not checked yet.', h => { const li = item(h.name, h.text); li.className = h.ok ? 'ok' : 'bad'; return li; });
   $('version').textContent = 'Version ' + s.version + (s.new_version ? '. Version ' + s.new_version + ' is ready.' : '');
@@ -124,6 +150,7 @@ const draw = s => {
   if (document.activeElement !== $('me')) $('me').value = s.me;
 };
 $('auto').onchange = () => post('settings', {autostart: $('auto').checked}).catch(x => { $('setsay').textContent = x.message; });
+$('owl').onchange = () => post('settings', {owl: $('owl').checked}).catch(x => { $('setsay').textContent = x.message; });
 $('restore').append(remove('Bring back the last copy', async () => { $('healthsay').textContent = (await post('restore_backup')).text; }));
 $('clear').append(remove('Clear our talk', () => post('clear_talk')));
 $('icon').onclick = async () => { $('setsay').textContent = 'One moment.'; try { $('setsay').textContent = (await post('icon')).text; } catch (x) { $('setsay').textContent = x.message; } };

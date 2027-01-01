@@ -9,7 +9,8 @@ from pathlib import Path
 
 from . import paths
 
-WIDE = 1280  # the picture for the brain is made this wide at most
+WIDE = 1280    # the picture for the brain is made this wide at most
+QUALITY = 58   # and this good: small pictures travel faster, and one company takes no big ones
 
 
 def ready():
@@ -21,6 +22,11 @@ def open_page(url: str) -> None:
 
 
 _apps = []
+
+
+def apps() -> list:
+    """The apps he knows so far, without asking Windows again."""
+    return _apps
 
 
 def know_apps() -> list:
@@ -55,7 +61,7 @@ def best_app(name, apps):
 if sys.platform == "win32":
     from ctypes import wintypes as w
 
-    from . import paint
+    from . import names, paint
 
     U, G, A = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32"), ctypes.WinDLL("oleacc")
     V, I = ctypes.c_void_p, ctypes.c_int
@@ -68,6 +74,12 @@ if sys.platform == "win32":
 
     class Variant(ctypes.Structure):
         _fields_ = [("vt", w.WORD), ("r", w.WORD * 3), ("v", ctypes.c_longlong), ("v2", ctypes.c_longlong)]
+
+    class Want(ctypes.Structure):
+        _fields_ = [("what", ctypes.c_ubyte * 16), ("n", w.ULONG), ("kind", w.ULONG), ("value", V)]
+
+    class Save(ctypes.Structure):  # how good the JPEG shall be
+        _fields_ = [("count", w.UINT), ("want", Want)]
 
     class Gui(ctypes.Structure):
         _fields_ = [("size", w.DWORD), ("flags", w.DWORD), ("active", w.HWND), ("focus", w.HWND), ("capture", w.HWND), ("menu", w.HWND), ("move", w.HWND),
@@ -84,12 +96,13 @@ if sys.platform == "win32":
                                   (G, "BitBlt", I, [V, I, I, I, I, V, I, I, w.DWORD]), (U, "SendInput", w.UINT, [w.UINT, V, I]),
                                   (U, "GetForegroundWindow", w.HWND, []), (U, "GetWindowTextW", I, [w.HWND, w.LPWSTR, I]), (U, "GetClassNameW", I, [w.HWND, w.LPWSTR, I]),
                                   (U, "GetGUIThreadInfo", I, [w.DWORD, V]), (U, "GetWindowLongW", w.LONG, [w.HWND, I]),
+                                  (U, "WindowFromPoint", w.HWND, [w.POINT]), (U, "GetAncestor", w.HWND, [w.HWND, w.UINT]), (U, "GetAsyncKeyState", ctypes.c_short, [I]),
                                   (A, "AccessibleObjectFromPoint", ctypes.c_long, [w.POINT, ctypes.POINTER(V), ctypes.POINTER(Variant)])):
         f = getattr(lib, name)
         f.restype, f.argtypes = back, args
 
     CODES = {"enter": 13, "backspace": 8, "delete": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "left": 0x25, "up": 0x26, "right": 0x27,
-             "down": 0x28, "f5": 0x74, "ctrl": 0x11, "alt": 0x12, **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz"}}
+             "down": 0x28, "f5": 0x74, "tab": 9, "ctrl": 0x11, "alt": 0x12, **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz"}}
     FAR = {0x2E, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28}
 
     def _aware():
@@ -104,7 +117,8 @@ if sys.platform == "win32":
         d, k = gdi.dll, min(1, to_width / max(width, height * 1.3))
         sw, sh = max(1, int(width * k)), max(1, int(height * k))
         small, gr, clsid = V(), V(), (ctypes.c_ubyte * 16).from_buffer_copy(bytes.fromhex("01f47c55041ad3119a730000f81ef32e"))
-        out = paths.home() / f"eyes-{time.time_ns()}.jpg"
+        out, good = paths.home() / f"eyes-{time.time_ns()}.jpg", w.LONG(QUALITY)
+        how = Save(1, Want((ctypes.c_ubyte * 16).from_buffer_copy(bytes.fromhex("b5e45b1d4afa2d459cdd5db35105e7eb")), 1, 4, ctypes.cast(ctypes.byref(good), V)))
         d.GdipCreateBitmapFromScan0(sw, sh, 0, 0x21808, None, ctypes.byref(small))
         d.GdipGetImageGraphicsContext(small, ctypes.byref(gr))
         d.GdipSetInterpolationMode(gr, 7)
@@ -113,7 +127,7 @@ if sys.platform == "win32":
         d.GdipSetInterpolationMode.argtypes = [V, I]
         d.GdipDrawImageRectI(gr, image, 0, 0, sw, sh)
         try:
-            if d.GdipSaveImageToFile(small, str(out), ctypes.byref(clsid), None):
+            if d.GdipSaveImageToFile(small, str(out), ctypes.byref(clsid), ctypes.byref(how)):
                 raise OSError("the picture could not be made")
             return out.read_bytes()
         finally:
@@ -145,21 +159,57 @@ if sys.platform == "win32":
         f.argtypes = [ctypes.POINTER(Dialog)]
         return buf.value if f(ctypes.byref(o)) else ""
 
+    NAMES = names.Names()
+
     class Hands:
         def __init__(self):
-            self.gdi, self.at, self.last = None, None, {"name": "", "secret": False}
-            self.small, self.woken = b"", set()
+            self.gdi, self.spot, self.last = None, None, {"name": "", "secret": False}  # spot: where he left the mouse
+            self.small, self.woken, self.names, self.down = b"", set(), NAMES, {}
 
         def begin(self):
             _aware()
             ctypes.WinDLL("ole32").CoInitializeEx(None, 2)
             self.gdi = self.gdi or paint.Gdi()
-            self.at = self._mouse()
+            self.spot = self._mouse()
 
         def rest(self):
-            self.at = self._mouse()
+            self.spot = self._mouse()
 
-        def _tiny(self) -> bytes:
+        def things(self):
+            """(what can be pressed or filled in, the words on the screen), straight from Windows."""
+            return self.names.things()
+
+        def at(self, x, y):
+            """The thing that is at this point now, or None."""
+            return self.names.ask("point", x, y, most=.6)
+
+        def focus(self):
+            """The field where the keyboard is, or None."""
+            return self.names.ask("focus", most=.4)
+
+        def mouse(self):
+            return self._mouse()
+
+        @staticmethod
+        def window_at(x, y) -> str:
+            """Title and kind of the window at this point, also when it is not in front."""
+            h, a, b = U.GetAncestor(U.WindowFromPoint(w.POINT(x, y)), 2), ctypes.create_unicode_buffer(300), ctypes.create_unicode_buffer(100)
+            U.GetWindowTextW(h, a, 300)
+            U.GetClassNameW(h, b, 100)
+            return f"{a.value} | {b.value}"
+
+        def pressed(self):
+            """Which of these went down since the last question: both mouse buttons, Enter and Tab. Other keys are never asked for."""
+            out = set()
+            for code, name in ((1, "click"), (2, "right_click"), (13, "enter"), (9, "tab")):
+                state = U.GetAsyncKeyState(code)
+                down = bool(state & 0x8000)
+                if down and not self.down.get(code) or state & 1 and not down and not self.down.get(code):
+                    out.add(name)
+                self.down[code] = down
+            return out
+
+        def tiny(self) -> bytes:
             """The screen as 96 x 54 grey dots, enough to see that something changed."""
             sw, sh = self.size()
             screen = U.GetDC(None)
@@ -178,23 +228,23 @@ if sys.platform == "win32":
                 U.ReleaseDC(None, screen)
 
         @staticmethod
-        def _same(a, b):
+        def same(a, b):
             return len(a) == len(b) and sum(abs(x - y) > 6 for x, y in zip(a, b)) < 4
 
         def mark(self):
             """Remember the screen as it is before a step."""
-            self.small = self._tiny()
+            self.small = self.tiny()
 
-        def settle(self, halt, most) -> bool:
+        def settle(self, halt, most, calm_for=2) -> bool:
             """Wait only as long as the screen needs: until it has changed and then stands still. Returns whether it changed."""
             end, last, calm, changed = time.time() + most, self.small, 0, False
-            need = 3 if most < 2 else 4 if most < 6 else 7  # a new page is often empty for a moment
-            while time.time() < end and not halt.wait(.1):
-                now = self._tiny()
-                changed = changed or not self._same(now, self.small)
-                calm = calm + 1 if self._same(now, last) else 0
+            need = calm_for if most < 2 else 5 if most < 6 else 9  # a new page is often empty for a moment
+            while time.time() < end and not halt.wait(.05):
+                now = self.tiny()
+                changed = changed or not self.same(now, self.small)
+                calm = calm + 1 if self.same(now, last) else 0
                 last = now
-                if calm >= need and (changed or end - time.time() < most * .5):
+                if calm >= need and (changed or end - time.time() < most * .6):
                     break
             return changed
 
@@ -207,7 +257,7 @@ if sys.platform == "win32":
         def taken(self):
             """True when a person moved the mouse since the last step."""
             x, y = self._mouse()
-            return abs(x - self.at[0]) + abs(y - self.at[1]) > 200
+            return abs(x - self.spot[0]) + abs(y - self.spot[1]) > 200
 
         @staticmethod
         def size():
@@ -266,6 +316,9 @@ if sys.platform == "win32":
 
         def secret(self) -> bool:
             """Is the keyboard in a password field?"""
+            now = self.names.ask("focus", most=.5)
+            if now:
+                return now["secret"]
             g = Gui(ctypes.sizeof(Gui))
             plain = U.GetGUIThreadInfo(0, ctypes.byref(g)) and g.focus and self._edit(g.focus) and U.GetWindowLongW(g.focus, -16) & 0x20
             return bool(plain or self.last["secret"])
@@ -278,14 +331,14 @@ if sys.platform == "win32":
 
         def click(self, x, y, kind):
             U.SetCursorPos(x, y)
-            time.sleep(.04)
+            time.sleep(.02)
             down, up = (8, 16) if kind == "right_click" else (2, 4)
             for _ in range(2 if kind == "double_click" else 1):
                 U.mouse_event(down, 0, 0, 0, 0)
-                time.sleep(.03)
+                time.sleep(.02)
                 U.mouse_event(up, 0, 0, 0, 0)
-                time.sleep(.05)
-            self.at = x, y
+                time.sleep(.03)
+            self.spot = x, y
 
         @staticmethod
         def _send(*keys):
@@ -305,10 +358,14 @@ if sys.platform == "win32":
             codes = [CODES[k] for k in name.split("+")]
             self._send(*[(c, 0, 1 if c in FAR else 0) for c in codes], *[(c, 0, 3 if c in FAR else 2) for c in reversed(codes)])
 
+        def clear(self):
+            """Mark everything in a small field, so that the next word takes its place. Older programs do not know Ctrl+A."""
+            self._send((0x23, 0, 1), (0x23, 0, 3), (0x10, 0, 0), (0x24, 0, 1), (0x24, 0, 3), (0x10, 0, 2))
+
         def scroll(self, down, at):
             if at:
                 U.SetCursorPos(*at)
-                self.at = at
+                self.spot = at
             for _ in range(5):
                 U.mouse_event(0x800, 0, 0, w.DWORD(-120 if down else 120), 0)
                 time.sleep(.015)

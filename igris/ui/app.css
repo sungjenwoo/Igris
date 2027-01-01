@@ -9,6 +9,14 @@ h2,#call,nav button{font-family:Bahnschrift,"Segoe UI Variable Display","Segoe U
 #view{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 46%,#1a1d23,#07080a 72%)}
 #blind{margin:0;text-align:center;color:var(--mut);font-size:20px;line-height:1.6;padding:0 24px}
 
+#panes{display:grid;gap:10px;width:100%;height:100%;padding:12% 24px 13%;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
+#panes[data-n="1"]{padding-left:10%;padding-right:10%}
+figure{margin:0;position:relative;overflow:hidden;border-radius:4px;background:#0c0e12;border:1px solid var(--line);opacity:0;transition:opacity .25s}
+figure.seen{opacity:1}
+figure img{width:100%;height:100%;object-fit:cover;object-position:0 0;display:block}
+#panes{transition:opacity .35s}.talking #panes{opacity:.3}
+figcaption{position:absolute;left:0;right:0;bottom:0;padding:22px 14px 8px;font-size:16px;background:linear-gradient(transparent,#07080aee 60%)}
+
 /* his visor */
 #glow{position:fixed;left:0;right:0;top:34%;height:26%;background:radial-gradient(ellipse at 50% 50%,#ff3148,#9c0f24 55%,#3d0610);transition:opacity .5s .7s}
 .plate{position:fixed;left:0;width:100%;overflow:hidden;transition:transform 1.15s cubic-bezier(.7,0,.15,1)}
@@ -51,7 +59,7 @@ button{cursor:pointer}button:hover{border-color:var(--mut)}button:disabled{opaci
 button:focus-visible,section input:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}.row input{flex:1 1 200px}
 #healthsay,#setsay{color:var(--ink)}#healthsay:empty,#setsay:empty{display:none}
-section ul,section ol{list-style:none;margin:0;padding:0}
+section ul,section ol{list-style:none;margin:0;padding:0}section ul+h2{margin-top:38px}
 section li{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}
 section li span{overflow-wrap:anywhere}li small{display:block;color:var(--mut);font-size:14px}li button{flex:none}
 li.ok::before,li.bad::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;background:var(--ok)}li.bad::before{background:var(--red)}

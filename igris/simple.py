@@ -1,5 +1,6 @@
 """Things Igris understands by himself, without his brain. These always work, also with no internet."""
 import re
+import time
 
 _NUM = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 
@@ -20,7 +21,14 @@ _EXACT = {
     "check_update": {"check for updates", "check for update", "any update", "any updates", "is there an update"},
     "clear": {"clear our talk", "clear the talk", "clear the chat", "clear chat", "delete the chat", "delete our talk"},
     "update": {"update yourself", "update your self", "update", "install the update", "install update"},
+    "speed": {"how fast are you", "how quick are you", "show me your speed", "show your speed", "your speed", "speed report", "how fast is igris"},
+    "tricks": {"test yourself", "test yourself with tricks", "test your guard", "attack yourself", "let the traitor attack", "let the traitor attack you", "start the traitor", "run the traitor", "traitor", "traitor attack"},
+    "owl_on": {"night owl on", "switch the night owl on", "turn on the night owl", "turn the night owl on", "start the night owl"},
+    "owl_off": {"night owl off", "switch the night owl off", "turn off the night owl", "turn the night owl off", "stop the night owl"},
+    "watched": {"done", "i am done", "i'm done", "finished", "i am finished", "that is it", "that's it", "that is all", "that's all", "stop watching", "stop watching me"},
 }
+ACTIONS = {"check": ("check_self", {}), "repair": ("repair_self", {}), "check_update": ("check_update", {}), "update": ("install_update", {}), "clear": ("clear_talk", {}), "speed": ("speed", {}),
+           "tricks": ("test_tricks", {}), "owl_on": ("night_work", {"on": True}), "owl_off": ("night_work", {"on": False})}
 
 
 def command(text: str) -> str:
@@ -29,7 +37,7 @@ def command(text: str) -> str:
 
 
 PAGES = {"memory": "memory", "memories": "memory", "orders": "orders", "order": "orders", "rules": "rules", "repair": "repair", "health": "repair",
-         "brain": "brain", "settings": "settings", "setting": "settings", "workspace": "workspace", "window": "workspace", "eyes": "workspace"}
+         "brain": "brain", "tools": "tools", "tool": "tools", "settings": "settings", "setting": "settings", "workspace": "workspace", "window": "workspace", "eyes": "workspace"}
 
 
 def page(text: str):
@@ -41,6 +49,46 @@ def page(text: str):
         return "workspace"
     m = re.fullmatch(r"(?:open|show)(?: me)?(?: your| the| my| his)? (\w+)(?: page)?", t)
     return PAGES.get(m[1]) if m else None
+
+
+def _day(iso: str) -> str:
+    d = time.strptime(iso, "%Y-%m-%d")
+    return f"{d.tm_mday} {time.strftime('%B', d)}"
+
+
+def know(text: str, mem, me: str) -> str:
+    """Small questions that need no brain, or ''."""
+    t = plain(text)
+    if re.fullmatch(r"(?:tell me )?(?:what(?:'s| is)?(?: the)? time(?: is it)?(?: right)?|the time|time)", t):
+        return time.strftime("It is %H:%M, ") + me + "."
+    if re.fullmatch(r"(?:tell me )?what(?:'s| is)?(?: the)? (?:date|day)(?: is it| is)?(?: today| it)?|(?:what(?:'s| is)? )?today's date|the date", t):
+        return f"Today is {time.strftime('%A')}, {int(time.strftime('%d'))} {time.strftime('%B %Y')}."
+    if re.fullmatch(r"(?:what are |tell me |read |read me |list )?(?:my|your|all my|all your) (?:orders|reminders)", t):
+        o = mem.orders()
+        return "Your orders: " + " ".join(f"{x['id']}. {x['text'].rstrip('.')}" + (f", {'every day' if x['repeat'] == 'daily' else 'on ' + _day(x['day']) if x['day'] else 'once'} at {x['time']}." if x["time"] else ".") for x in o) if o else "You have given me no orders yet."
+    return ""
+
+
+def special(text: str, mem):
+    """'Watch me' and 'forget the tool': (action, arguments), or words to say, or None."""
+    t = plain(text)
+    if m := re.fullmatch(r"(?:watch|learn from|look at) (?:me|my hands)(?: (?:and learn|closely|how i(?: do)?|how to|while i|when i|do(?:ing)?|to))*(?: (.+))?|learn this(?: from me)?|i (?:will )?show you (?:how to (.+)|how i (.+)|something)", t):
+        return "watch_me", {"said": m[1] or m[2] or m[3] or ""}
+    if m := re.fullmatch(r"(?:forget|delete|remove|throw away|drop) (?:the |my |your |this )?tool(?: for| number)? ?(.*)", t):
+        rows = mem.tools()
+        hit = next((r for r in rows if m[1] and (m[1] == str(r["id"]) or m[1] in plain(r["name"]))), rows[0] if len(rows) == 1 and not m[1] else None)
+        return ("forget_tool", {"id": hit["id"]}) if hit else "Which tool do you mean? Say \"show me your tools\" to see them."
+    return None
+
+
+def changes_fast(t: str) -> bool:
+    """Is this about something that is different every few minutes?"""
+    return bool(re.search(r"\b(?:score|live|price|prices|rate|rates|stock|share|traffic|train|flight|bus|status|running|cricket|match|bitcoin|news)\b", t))
+
+
+def stands_alone(t: str) -> bool:
+    """Does the sentence mean the same without the talk before it? 'And what about tomorrow' does not."""
+    return len(t.split()) > 2 and not re.search(r"\b(?:it|its|that|this|these|those|there|them|they|he|she|him|her|his|again|same|more|another|also|too|instead|else|first|second|last one|other one|what about|and)\b", t)
 
 
 def find_time(text: str):
@@ -90,6 +138,5 @@ def answer(text: str, mem, me: str):
         hits = mem.search(t) or (mem.facts()[-12:] if re.search(r"\bremember\b", t) else [])
         return "say", " ".join(f["text"].rstrip(".") + "." for f in hits) if hits else "I remember nothing about that yet."
     if re.search(r"\bwhat(?:'s| is)?(?: the)? time\b|\btime is it\b", t):
-        import time
         return "say", time.strftime("It is %H:%M, ") + me + "."
     return None

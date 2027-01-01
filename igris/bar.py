@@ -122,18 +122,18 @@ class Mind:
 
     def model(self, now=None):
         """What paint() needs."""
-        me, ask = self.me, self.asks(now)
-        busy = me.mood == "thinking" or bool(me.task)
+        me, ask, task = self.me, self.asks(now), self.me.task
+        busy = me.mood == "thinking" or bool(task)
         if not me.awake:
             hint = "Say Arise" if me.voice else "Type Arise" if self.focus else f"Press {self.key}, then type Arise" if self.key else "Click here and type Arise"
-        elif me.task:
-            hint = f"{me.task.label}. Esc stops me."
+        elif task:
+            hint = f"{task.label}. Esc stops me." if task.on_screen else f"{task.label}."
         elif busy:
             hint = "Thinking"
         else:
             hint = "Listening" if me.voice else f"Tell me, {me.name}"
         mood = "resting" if not me.awake and not busy else "thinking" if busy else "hearing" if self.line.text or self.heard else "calm"
-        return {"mood": mood, "text": self.line.text, "caret": self.line.at, "hint": hint if me.task else self.heard or hint, "heard": bool(self.heard or me.task), "focus": self.focus,
+        return {"mood": mood, "text": self.line.text, "caret": self.line.at, "hint": hint if task else self.heard or hint, "heard": bool(self.heard or task), "focus": self.focus,
                 "hover": self.hover, "bubble": self.said[0] if self.said else ask["ask"] if ask else "",
                 "ask": bool(ask) and (not self.said or len(self.said) == 1 and self.whole.endswith(ask["ask"]))}
 
@@ -212,11 +212,12 @@ if sys.platform == "win32":
             self.hwnd = self.bits = self.dc = None
             self.places, self.rise, self.scale, self.corner = {}, 0.0, 1.0, (0, 0)
             self.press, self.moved, self.through = None, (0, 0), True
-            self.before, self.working = None, False
+            self.before, self.working, self.esc = None, False, False
 
         def call(self):
             """Show him now, ready for typing. Used by his icon."""
             self._call = True
+            self.me.ahead.warm()
 
         # ---- life
         def run(self):
@@ -339,11 +340,14 @@ if sys.platform == "win32":
 
         def _task(self):
             """While he uses the laptop: the keyboard goes back to the other window, Esc stops him, and his own bar is not in his pictures."""
-            busy = bool(self.me.task)
+            task = self.me.task
+            busy, esc = bool(task and task.on_screen), bool(task and task.esc)
             if busy != self.working:
                 self.working = busy
                 U.SetWindowDisplayAffinity(self.hwnd, 0x11 if busy else 0)
-                if busy:
+            if esc != self.esc:
+                self.esc = esc
+                if esc:
                     U.RegisterHotKey(self.hwnd, 2, 0x4000, 0x1B)
                 else:
                     U.UnregisterHotKey(self.hwnd, 2)
@@ -404,8 +408,9 @@ if sys.platform == "win32":
 
         def _handled(self, msg, wp):
             if msg == 0x312 and wp == 2:                       # Esc while he works
-                if self.me.task:
-                    self.me.task.stop()
+                task = self.me.task
+                if task and task.esc:
+                    task.stop()
             elif msg == 0x312:                                 # the keys that call him
                 self.call()
                 if not self.me.awake:
@@ -462,6 +467,8 @@ if sys.platform == "win32":
             elif code == 27:
                 if m.line.text:
                     m.line.take()
+                elif self.me.task:
+                    self.me.stop_work()
                 else:
                     m.said, m.wanted = [], 0.0
                     if self.me.awake:

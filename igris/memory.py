@@ -1,4 +1,5 @@
-"""Igris's memory: facts about the place, the Monarch's orders and the talk. One SQLite file on this laptop."""
+"""Igris's memory: facts about the place, the Monarch's orders, the talk, what is asked often, and his tools. One SQLite file on this laptop."""
+import json
 import re
 import sqlite3
 import threading
@@ -48,7 +49,13 @@ class Memory:
               CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, text TEXT NOT NULL, time TEXT, repeat TEXT NOT NULL,
                 at REAL NOT NULL, last TEXT);
               CREATE TABLE IF NOT EXISTS talk(id INTEGER PRIMARY KEY, who TEXT NOT NULL, text TEXT NOT NULL, at REAL NOT NULL);
+              CREATE TABLE IF NOT EXISTS asked(text TEXT PRIMARY KEY, words TEXT NOT NULL, jobs TEXT NOT NULL, times INTEGER NOT NULL, last REAL NOT NULL, hours TEXT NOT NULL,
+                seconds REAL NOT NULL, said TEXT, said_at REAL, before TEXT);
+              CREATE TABLE IF NOT EXISTS tools(id INTEGER PRIMARY KEY, name TEXT NOT NULL, recipe TEXT NOT NULL, kept INTEGER NOT NULL, uses INTEGER NOT NULL, seconds REAL NOT NULL,
+                before REAL NOT NULL, bad INTEGER NOT NULL, at REAL NOT NULL);
             """)
+            if "day" not in [r["name"] for r in self.db.execute("PRAGMA table_info(orders)")]:  # older memories know no dates
+                self.db.execute("ALTER TABLE orders ADD COLUMN day TEXT")
 
     def _rescue(self):
         """The memory file is broken. Put it aside (never delete it) and bring back the newest good copy."""
@@ -108,17 +115,21 @@ class Memory:
         return best + [f for f in reversed(facts) if f["id"] not in ids][:limit - len(best)]
 
     # orders
-    def add_order(self, text: str, at_time: str | None = None, repeat: str = "always") -> int:
-        text = " ".join(text.split())[:500]
+    def add_order(self, text: str, at_time: str | None = None, repeat: str = "always", day: str | None = None) -> int:
+        text, on = " ".join(text.split())[:500], None
         if at_time:
             m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", at_time.strip())
             if not m:
                 raise ValueError("I need the time as hours and minutes, like 22:00.")
             at_time = f"{int(m[1]):02d}:{m[2]}"
-            repeat = "once" if repeat == "once" else "daily"
+            repeat = "once" if repeat == "once" or day else "daily"
+            if day:
+                on = date.fromisoformat(str(day).strip()[:10])
+                if datetime.fromisoformat(f"{on}T{at_time}") < datetime.now() - timedelta(minutes=1):
+                    raise ValueError("That moment is already over.")
         else:
             at_time, repeat = None, "always"
-        return self._run("INSERT INTO orders(text,time,repeat,at) VALUES(?,?,?,?)", text, at_time, repeat, time.time()).lastrowid
+        return self._run("INSERT INTO orders(text,time,repeat,at,day) VALUES(?,?,?,?,?)", text, at_time, repeat, time.time(), on and on.isoformat()).lastrowid
 
     def orders(self):
         return self._all("SELECT * FROM orders ORDER BY id")
@@ -138,7 +149,11 @@ class Memory:
                 continue
             h, m = map(int, o["time"].split(":"))
             moment = now.replace(hour=h, minute=m, second=0, microsecond=0)
-            if moment > now:  # today's is still to come, so yesterday's is the last one
+            if o["day"]:
+                moment = datetime.fromisoformat(f"{o['day']}T{o['time']}")
+                if moment > now:
+                    continue
+            elif moment > now:  # today's is still to come, so yesterday's is the last one
                 moment -= timedelta(days=1)
             day = moment.date().isoformat()
             if o["at"] > moment.timestamp() or (o["last"] or "") >= day:
@@ -152,6 +167,15 @@ class Memory:
             out.append(o)
         return out
 
+    def next_order(self, now: datetime | None = None):
+        """The reminder that comes next, with its moment, or None."""
+        now, out = now or datetime.now(), []
+        for o in self.orders():
+            if o["time"]:
+                moment = datetime.fromisoformat(f"{o['day'] or now.date()}T{o['time']}")
+                out.append({**o, "moment": moment + timedelta(days=1) if moment <= now and not o["day"] else moment})
+        return min((o for o in out if o["moment"] > now), key=lambda o: o["moment"], default=None)
+
     # talk
     def say(self, who: str, text: str) -> dict:
         at = time.time()
@@ -164,6 +188,47 @@ class Memory:
 
     def clear_talk(self):
         self._run("DELETE FROM talk")
+        self._run("DELETE FROM asked")
+
+    # what is asked often, so that it can be quick or even ready the next time
+    def asked(self, text: str, words: str, jobs: list, seconds: float, said: str = "", before: str = ""):
+        """text: the message in plain small letters. words: as it was written. jobs: how it was split. before: the message before this one."""
+        now, old = time.time(), self.known(text)
+        hours = ((old["hours"] if old else []) + [datetime.now().hour])[-30:]
+        self._run("INSERT OR REPLACE INTO asked VALUES(?,?,?,?,?,?,?,?,?,?)", text, words, json.dumps(jobs), (old["times"] if old else 0) + 1, now, json.dumps(hours),
+                  round(seconds, 1), said or None, now if said else None, json.dumps(((old["before"] if old else []) + [before])[-10:]))
+        self._run("DELETE FROM asked WHERE last<?", now - 60 * 86400)
+
+    @staticmethod
+    def _asked_row(r):
+        return {**r, "jobs": [(n, a) for n, a in json.loads(r["jobs"])], "hours": json.loads(r["hours"]), "before": json.loads(r["before"] or "[]")}
+
+    def known(self, text: str):
+        return next((self._asked_row(r) for r in self._all("SELECT * FROM asked WHERE text=?", text)), None)
+
+    def often(self, times=2, days=14):
+        return [self._asked_row(r) for r in self._all("SELECT * FROM asked WHERE times>=? AND last>? ORDER BY times DESC, last DESC LIMIT 40", times, time.time() - days * 86400)]
+
+    def ready(self, text: str, said: str):
+        """An answer that was prepared while nobody asked."""
+        self._run("UPDATE asked SET said=?, said_at=? WHERE text=?", said, time.time(), text)
+
+    # tools
+    def add_tool(self, name: str, recipe: dict, seconds: float, before: float) -> int:
+        return self._run("INSERT INTO tools(name,recipe,kept,uses,seconds,before,bad,at) VALUES(?,?,0,0,?,?,0,?)", name, json.dumps(recipe), seconds, before, time.time()).lastrowid
+
+    def tools(self, kept=1):
+        """kept: 1 those he may use, 0 those that wait for a yes, None all of them, also the ones the Monarch did not want."""
+        return [{**r, "recipe": json.loads(r["recipe"])} for r in self._all("SELECT * FROM tools WHERE ? IS NULL OR kept=? ORDER BY uses DESC, id", kept, kept)]
+
+    def tool(self, i):
+        return next(({**r, "recipe": json.loads(r["recipe"])} for r in self._all("SELECT * FROM tools WHERE id=?", i)), None)
+
+    def change_tool(self, i, **change):
+        self._run(f"UPDATE tools SET {', '.join(k + '=?' for k in change)} WHERE id=?", *change.values(), i)
+
+    def drop_tool(self, i) -> bool:
+        return self._run("DELETE FROM tools WHERE id=?", i).rowcount > 0
 
     # backups
     def backup(self) -> Path:

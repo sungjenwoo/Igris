@@ -5,6 +5,7 @@ import sys
 
 from . import paths
 
+_open = {}  # locked key -> the key, so that Windows is not asked again for every question
 ENV = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "nvidia": "NVIDIA_API_KEY"}
 
 
@@ -55,9 +56,12 @@ def save(name: str, key: str) -> None:
 def load(name: str) -> str:
     kept = paths.read_json(_file(), {}).get(name, "")
     try:
+        if kept in _open:
+            return _open[kept]
         raw = base64.b64decode(kept[4:])
         if kept.startswith("win:"):
-            return _dpapi(raw, False).decode()
+            _open[kept] = _dpapi(raw, False).decode()
+            return _open[kept]
         if kept.startswith("raw:"):
             return raw.decode()
     except (OSError, ValueError, AttributeError):

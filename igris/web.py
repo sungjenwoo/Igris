@@ -38,7 +38,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body=b"", kind="application/json", **head):
         self.send_response(code)
-        self.send_header("Content-Type", f"{kind}; charset=utf-8")
+        self.send_header("Content-Type", kind if kind.startswith("image/jpeg") else f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -72,6 +72,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (UI / name).read_bytes(), kind)
         if u.path == "/api/state":
             return self._json({**self.server.igris.state(), "talk": self.server.igris.mem.talk(), "autostart": window.autostart()})
+        if u.path.startswith("/api/eye/") and u.path[9:].isdigit():  # what he sees right now
+            picture = self.server.igris.eye(int(u.path[9:]))
+            return self._send(200 if picture else 404, picture, "image/jpeg")
         if u.path == "/api/events":
             return self._events()
         self._send(404)
@@ -142,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
             later(me.rest)
         elif path == "/api/answer":
             later(me.answer, int(a["id"]), a["yes"] is True)
-        elif path in ("/api/remember", "/api/add_order", "/api/forget", "/api/cancel_order", "/api/check_self", "/api/repair_self", "/api/check_update", "/api/restore_backup", "/api/clear_talk"):
+        elif path in ("/api/remember", "/api/add_order", "/api/forget", "/api/cancel_order", "/api/check_self", "/api/repair_self", "/api/check_update", "/api/restore_backup", "/api/clear_talk", "/api/forget_tool"):
             return by_hand(path[5:], a)
         elif path == "/api/install_update":
             with me.busy:
@@ -158,8 +161,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not name:
                     raise ValueError("Please write what I should call you.")
                 me.set(me=name)
+            if "owl" in a:
+                me.set(owl=a["owl"] is True)
             if "autostart" in a:
                 window.set_autostart(a["autostart"] is True)
+        elif path == "/api/test_tricks":
+            return {"text": me.do("test_tricks", {})}
         elif path == "/api/icon":
             return {"text": window.desktop_icon()}
         elif path == "/api/quit":

@@ -28,7 +28,8 @@ def show(url: str) -> None:
     exe = _browser()
     if exe:
         try:
-            subprocess.Popen([exe, f"--app={url}", "--window-size=1180,800"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen([exe, f"--app={url}", "--window-size=1180,800", "--no-first-run", "--no-default-browser-check"],  # without the welcome of a browser that was never used
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
         except OSError:
             pass

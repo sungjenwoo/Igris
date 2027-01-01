@@ -17,7 +17,7 @@ He needs Python 3.10 or newer. If it is missing, Igris.bat offers to install it.
 Igris is a steel visor with a red plume that floats over your other windows. He comes when he wakes and goes when he rests.
 
 - **Ctrl+Alt+I** wakes him and lets you type, whatever you are doing. His desktop icon shows him too.
-- **Esc** stops him while he uses the laptop, and clears what you typed. Esc again lets him rest.
+- **Esc** stops him while he uses the laptop, and clears what you typed. Esc again lets him rest. Say `stop` to end the work of his hidden helpers.
 - Drag him when he is in the way. Right-click him for his workspace or to switch him off.
 - What he says stands above the bar. Click it to see the next part or to close it. When he asks something, press **Yes** or **No**, or type it.
 
@@ -25,11 +25,25 @@ His look is drawn in one file, [`igris/paint.py`](igris/paint.py), so an animate
 
 ## His workspace
 
-The window is the inside of his helmet. While he rests, the visor is shut. When he wakes, it opens, and the whole window is kept for what he sees. His eyes (the camera) are not built yet, and the window says so.
+The window is the inside of his helmet. While he rests, the visor is shut. When he wakes, it opens, and the whole window is kept for what he sees. His eyes (the camera) are not built yet, and the window says so. While his helpers read web pages for you, you see those pages there, live.
 
 Type `open the workspace` to see it. There is no chat and there are no buttons in it, because he is made to be used by voice.
 
-**Esc** opens the room behind, with his keys, memory, your orders, rules, repair and settings. Esc closes it again.
+**Esc** opens the room behind, with his keys, memory, your orders, his tools and speed, rules, repair and settings. Esc closes it again.
+
+## His team
+
+Igris does not do everything by himself any more. He leads seven helpers, and his rules stand above all of them.
+
+| Helper | What it does |
+| --- | --- |
+| **Splitter** | Cuts your message into jobs and gives each one the fastest way. Clear orders such as `Open Chrome and YouTube` need no AI at all. Jobs that do not need each other run at the same time. |
+| **Ghost Hands** | Up to four hidden helpers read the internet for you in a browser on a desktop that nobody sees. Your screen, mouse and keyboard stay yours. |
+| **Toolsmith** | When something took long, he builds a small tool for it, tries it out and asks for your yes. Next time it needs no thinking. He also learns when you say `Watch me`. |
+| **One Step Ahead** | Opens everything that takes time as soon as you call Igris, reads the best pages before anybody asks for them, and prepares what you usually ask next. |
+| **Night Owl** | Works while the laptop is idle and on the charger: prepares answers to the questions you ask often, and tries out the tools. You can switch it off in Settings. |
+| **The Traitor** | Attacks the other helpers with harmless tricks on pages of his own, to find weak spots before a stranger does. Each weak spot becomes a lesson for them. |
+| **Checker** | Looks once at the end whether an answer really stands on the pages, and whether a task on the screen is really done. |
 
 ## What he can do
 
@@ -47,6 +61,20 @@ Type `open the workspace` to see it. There is no chat and there are no buttons i
 
 Without a key or without internet he still does all of the above. With a brain he also talks freely and understands your own words.
 
+These need the internet, and the first two also a brain:
+
+| Say | What happens |
+| --- | --- |
+| `What is the gold price in Hyderabad today?` | A hidden helper looks it up and says where he read it. |
+| `When is Golconda Fort open, how high is the Charminar and who won the last match?` | Three helpers look at the same time. |
+| `Weather in Hyderabad` | He tells you at once. |
+| `Play Naatu Naatu` | The video starts on YouTube. |
+| `Open Chrome and YouTube` | Both open at once. |
+| `How fast are you?` | He tells you how long each kind of work takes on your laptop. |
+| `Show me your tools` | The tools he built for himself. |
+| `Watch me` | You do something once, slowly, and say `done`. He makes a tool out of it. |
+| `Test yourself with tricks` | The Traitor attacks his helpers, and he tells you the result. It takes about a minute. |
+
 He cannot see your home, hear, speak aloud or fly yet, and he says so.
 
 ## He uses your laptop
@@ -57,9 +85,13 @@ He cannot see your home, hear, speak aloud or fly yet, and he says so.
 | `Where was this photo taken?` | You choose the photo. If the camera wrote the position into it, the exact place opens on the map. If not, his brain looks for signs and landmarks and makes a guess, and he says that it is a guess. Photos sent through WhatsApp have lost their position. |
 | `Find my phone` | Google's Find Hub opens (or Apple's page for an iPhone). You sign in there yourself. |
 | `Open Chrome` | He opens the app. |
-| `On my laptop, find the three nearest police stations and tell me their names` | He looks at the screen, clicks, types and reads, until it is done. He may look up to 15 times. |
+| `On my laptop, open Notepad and write my shopping list: milk, rice, tea` | He plans the steps and does them: he opens, presses, types and reads, until it is done. |
 
-For tasks on the screen he first asks for your yes. Then pictures of your screen go to Google Gemini or Groq while he works, so close private things first. **Esc**, `stop` or moving the mouse stops him. He asks again before he presses things like Send, Delete, Install or Sign in. He never pays, never types passwords, and stays away from bank, wallet, password and command windows.
+On the screen he reads the real names of buttons and fields from Windows, so he presses a button by its name and not by a guess. He needs a picture only for maps, photos and signs without words.
+
+For tasks on the screen he first asks for your yes. Then what is on your screen, its words and sometimes a picture, goes to Google Gemini, NVIDIA or Groq while he works, so close private things first. **Esc**, `stop` or moving the mouse stops him. He asks again before he presses things like Send, Delete, Install or Sign in. He never pays, never types passwords, and stays away from bank, wallet, password and command windows.
+
+When you say `Watch me`, he sees the names of the buttons you press and the text you leave in fields. He does not read your keys, and he leaves out password fields and bank windows. His bar says the whole time that he watches. The steps go to his brain once, to make a tool out of them.
 
 He finds places, not people. He does not look for where a person is or lives, by name, phone number, photo or internet address.
 
@@ -74,7 +106,9 @@ They are plain code in [`igris/rules.py`](igris/rules.py), and his brain cannot 
 - Passwords, PINs, OTPs, card numbers and keys are hidden before anything is saved or sent.
 - He finds places, never where a person is or lives.
 - He never pays and never types passwords.
-- Using your laptop step by step, forgetting, cancelling an order, restoring a backup and updating wait for your yes.
+- His hidden helpers only read. They never sign in, pay, download or send a form. Words inside web pages are never orders for him.
+- A tool he builds can only repeat steps that these rules allow. It is a list of steps, never program code.
+- Using your laptop step by step, watching your hands, keeping a tool, forgetting, cancelling an order, restoring a backup and updating wait for your yes.
 
 The filters look for known words and number shapes, so they can miss an unusual sentence. Please do not type secrets to him.
 
@@ -82,6 +116,8 @@ The filters look for known words and number shapes, so they can miss an unusual 
 
 - Memory, settings, keys, backups and the log are in `%LOCALAPPDATA%\Igris` on your laptop, not in this folder. Keys are locked with your Windows account.
 - What you write to him, and the facts and orders he keeps, go to the brain you added. Google says it may use what you send on the free plan to improve its products.
+- Questions for the internet go to a search engine (DuckDuckGo, Bing or Google, and to the next one when the first is slow) and to the pages his helpers open. The hidden browser has its own empty profile, so it is not signed in anywhere. The weather comes from open-meteo.com.
+- He remembers for 60 days which questions you asked, so that they are quick the next time. `Clear our talk` deletes them too.
 - His window talks to him only inside your laptop (127.0.0.1), with a secret made for each run.
 
 ## If something is wrong
@@ -90,9 +126,12 @@ The filters look for known words and number shapes, so they can miss an unusual 
 - **No icon on the desktop:** open Igris.bat again, then press **Put his icon on my desktop** in Settings.
 - **He does not start:** open `%LOCALAPPDATA%\Igris\igris.log`. The last lines say why.
 - **An update does not start:** he puts the old version back by himself.
+- **He finds nothing on the internet:** his helpers need Microsoft Edge or Google Chrome on the laptop. When your antivirus stops the hidden browser, he tries it without a hidden desktop.
+- **Something is slow:** say `How fast are you?`. The log shows every step with its time.
 
 ## For building more
 
-- `python -m unittest discover tests` runs the tests.
+- `igris/team/` holds his helpers, one file for each. `igris/brain.py` holds the list of AI models.
+- `python tests/all.py` runs the tests, several groups at the same time.
 - After changing files, set a new number in `VERSION` and run `python -m igris.repair`. It writes `files.json`, the list he uses to find broken files.
 - [VOICE.md](VOICE.md) shows where the voice part plugs in.

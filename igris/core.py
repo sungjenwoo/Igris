@@ -1,5 +1,4 @@
-"""Igris himself: awake or resting, what he hears, what he answers and what he is allowed to do."""
-import json
+"""Igris himself: awake or resting, what he hears, what he answers and what he is allowed to do. He leads the team in team/."""
 import logging
 import queue
 import re
@@ -7,9 +6,11 @@ import threading
 import time
 from datetime import datetime
 
-from . import VERSION, agent, hands, paths, places, repair, rules, simple
-from .brain import Brain, NoBrain, prompt
+from . import VERSION, facts, hands, paths, places, repair, rules, simple
+from .brain import Brain, NoBrain, tidy
 from .memory import Memory
+from .speed import Speed
+from .team import ahead, ghosts, owl, screen, splitter, toolsmith, traitor, watch
 
 log = logging.getLogger("igris")
 WAIT_FOR_YES = 180
@@ -19,8 +20,15 @@ class Igris:
     def __init__(self):
         self.mem = Memory()
         self.brain = Brain()
-        self.task = None               # the screen agent, while it works
+        self.speed = Speed()
+        self.traitor = traitor.Traitor(self)
+        self.ghosts = ghosts.Ghosts(self.brain, lessons=self.traitor.lessons)
+        self.smith = toolsmith.Toolsmith(self)
+        self.ahead = ahead.Ahead(self)
+        self.owl = owl.Owl(self)
+        self.working = []              # what he is busy with: helpers that read, the screen agent, watching
         self.words = ""                # what the Monarch said last
+        self.found, self.given = [], {}  # what the helpers brought back for this message, and which prepared answers were used
         self.awake = False
         self.voice = False             # True when the voice part runs
         self.mood = "resting"          # resting, calm, thinking
@@ -59,7 +67,7 @@ class Igris:
     def settings(self):
         s = paths.read_json(paths.home() / "settings.json", {})
         s = s if isinstance(s, dict) else {}
-        return {"me": str(s.get("me") or "Monarch"), "models": s.get("models") if isinstance(s.get("models"), dict) else {}}
+        return {"me": str(s.get("me") or "Monarch"), "models": s.get("models") if isinstance(s.get("models"), dict) else {}, "owl": s.get("owl") is not False}
 
     def set(self, **change):
         paths.write_json(paths.home() / "settings.json", {**self.settings(), **change})
@@ -96,13 +104,56 @@ class Igris:
         self.mood = m
         self.send("state")
 
+    # ---- work that takes longer
+    @property
+    def task(self):
+        """What he is busy with, for the bar. The screen agent comes first, because he holds the mouse."""
+        row = list(self.working)
+        return next((t for t in row if t.on_screen), row[-1] if row else None)
+
+    def begin(self, work):
+        self.working.append(work)
+        self.send("state")
+
+    def end(self, work):
+        if work in self.working:
+            self.working.remove(work)
+        self.send("state")
+
+    def stop_work(self):
+        for t in list(self.working):
+            t.stop()
+
+    @staticmethod
+    def laptop():
+        """His hands, or None when this is not a Windows laptop."""
+        return hands.Hands() if hands.ready() else None
+
     def state(self):
         p = self.pending
         if p and p["until"] < time.time():
             p = self.pending = None
         return {"awake": self.awake, "mood": self.mood, "version": VERSION, "me": self.me, "voice": self.voice, "new_version": self.new_version,
                 "facts": self.mem.facts(), "orders": self.mem.orders(), "rules": rules.RULES, "brains": self.brain.status(),
-                "last_brain": self.brain.last, "health": self.health, "pending": {"id": p["id"], "ask": p["ask"]} if p else None}
+                "last_brain": self.brain.last, "health": self.health, "pending": {"id": p["id"], "ask": p["ask"]} if p else None,
+                "tools": [{"id": t["id"], "name": t["name"], "say": toolsmith.fill(t["recipe"]["say"][0], t["recipe"]["slots"]), "uses": t["uses"], "seconds": t["seconds"], "before": t["before"]} for t in self.mem.tools()],
+                "owl": self.settings()["owl"], "speed": self.speed.table(), "sees": self.sees()}
+
+    def sees(self):
+        """What can be looked at in the workspace now: the pages of the hidden helpers, or the picture the screen agent got."""
+        on = next((t for t in list(self.working) if t.on_screen), None)
+        return [on.label] if on and getattr(on, "picture", b"") else [label for label, tab in self.ghosts.pictures() if tab]
+
+    def eye(self, n):
+        """Picture number n of sees(), as JPEG, or b''."""
+        on = next((t for t in list(self.working) if t.on_screen), None)
+        if on:
+            return getattr(on, "picture", b"") if n == 0 else b""
+        tabs = [tab for _, tab in self.ghosts.pictures() if tab]
+        try:
+            return tabs[n].picture(45) if 0 <= n < len(tabs) else b""
+        except ghosts.Lost:
+            return b""
 
     # ---- waking and resting
     def wake(self):
@@ -111,14 +162,16 @@ class Igris:
                 return self.tell(f"I am already awake, {self.me}.")
             self.awake = True
             self._mood("calm")
+            self.ahead.warm()
             h = datetime.now().hour
             part = "Good morning" if 4 <= h < 12 else "Good afternoon" if h < 17 else "Good evening"
             words = [f"I am awake, {self.me}. {part}."]
-            timed = [o for o in self.mem.orders() if o["time"]]
-            if timed:
-                now = f"{datetime.now():%H:%M}"
-                nxt = min(timed, key=lambda o: (o["time"] <= now, o["time"]))
-                words.append(f"Your next reminder is at {nxt['time']}: {nxt['text'].rstrip('.')}.")
+            nxt = self.mem.next_order()
+            if nxt:
+                day = "" if nxt["moment"].date() == datetime.now().date() else f" on {nxt['moment']:%A}" if (nxt["moment"] - datetime.now()).days < 6 else f" on {nxt['moment']:%d %B}"
+                words.append(f"Your next reminder is{day} at {nxt['time']}: {nxt['text'].rstrip('.')}.")
+            if (ready := self.owl.morning()):
+                words.append(ready)
             if self.new_version:
                 words.append(f"A newer version of me is ready, {self.new_version}. Say \"update yourself\" when you want it.")
             if not self.brain.ready():
@@ -126,8 +179,7 @@ class Igris:
             return self.tell(" ".join(words))
 
     def rest(self):
-        if self.task:
-            self.task.stop()
+        self.stop_work()
         with self.busy:
             self.awake, self.pending = False, None
             self._mood("resting")
@@ -139,8 +191,10 @@ class Igris:
         text = rules.hide_secrets(" ".join(text.split())[:4000])
         if not text:
             return
-        if self.task and not self.pending and simple.command(text) in ("no", "rest"):  # "stop" works at once
-            return self.task.stop()
+        what = simple.command(text)
+        if self.task and not self.pending and what in ("no", "rest", "watched"):  # "stop" works at once
+            drop = getattr(self.task, "drop", None)
+            return drop() if drop and what == "no" and not re.search(r"\bstop\b", text, re.I) else self.stop_work() if what != "watched" or drop else None
         with self.busy:
             self.words = text
             self.send("talk", self.mem.say("me", text))
@@ -170,19 +224,24 @@ class Igris:
             return self.answer(self.pending["id"], what == "yes")
         if what in ("wake", "rest"):
             return self.wake() if what == "wake" else self.rest()
-        if what in ("check", "repair", "check_update", "update", "clear"):
+        if what in simple.ACTIONS:
             self._mood("thinking")
-            action = {"check": "check_self", "repair": "repair_self", "update": "install_update", "clear": "clear_talk"}.get(what, what)
-            return self.tell(self.do(action, {}))
+            return self.tell(self.do(*simple.ACTIONS[what]))
         page = simple.page(text)
         if page is not None:  # "show me your orders", "close it"
             self.send("page", "" if page == "workspace" else page)
             if page:
                 self.on_page(page)
-            return self.tell(f"Here {'are my' if page in ('orders', 'rules', 'settings') else 'is my'} {page}." if page else "Closed.")
+            return self.tell(f"Here {'are my' if page in ('orders', 'rules', 'settings', 'tools') else 'is my'} {page}." if page else "Closed.")
+        if (said := simple.know(text, self.mem, self.me)):  # the time, the date, the orders
+            return self.tell(said)
+        if (job := simple.special(text, self.mem)):  # "watch me", "forget the tool"
+            return self.tell(job if isinstance(job, str) else self.do(*job))
         self._mood("thinking")
         try:
-            self.tell(self._think(text))
+            said = self._work(text)
+            if said:
+                self.tell(said)
         except NoBrain as e:
             done = simple.answer(text, self.mem, self.me)
             if done and done[0] == "say":
@@ -192,37 +251,74 @@ class Igris:
             else:
                 self.tell(("I am awake. " if woke else "") + str(e))
 
-    def _think(self, text):
-        talk = [t for t in self.mem.talk(17) if t["who"] in ("me", "igris")][:-1]
-        msgs = [{"role": "system", "content": prompt(self.me, self.mem.for_brain(text), self.mem.orders())}]
-        msgs += [{"role": "user" if t["who"] == "me" else "assistant", "content": t["text"]} for t in talk]
-        msgs.append({"role": "user", "content": text})
-        did = []
-        for _ in range(6):
-            try:
-                a = self.brain.ask(msgs)
-            except NoBrain:
-                if did:  # the work is done, only the last sentence is missing
-                    return " ".join(did)
-                raise
-            calls = a.get("tool_calls") or []
-            if not calls:
-                return _tidy(a["content"])
-            msgs.append(a)
-            for c in calls:
-                name = c.get("function", {}).get("name", "")
-                try:
-                    args = json.loads(c["function"].get("arguments") or "{}")
-                    result = self.do(name, args if isinstance(args, dict) else {})
-                except rules.Refused as e:
-                    result = f"Refused by my rules: {e}"
-                except (ValueError, KeyError, TypeError):
-                    result = "That did not work, because something was missing or written wrongly."
-                did.append(result)
-                msgs.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": name, "content": result})
-            if not self.awake or self.pending:  # he went to rest, or he waits for a yes: these words are fixed
-                return did[-1]
-        return " ".join(did)
+    def _work(self, text):
+        """The fastest way to an answer: prepared, by a tool, by clear words, split like the last time, and only then by thinking."""
+        began, key, self.found = time.time(), simple.plain(text), []
+        before = self.ahead.next(key)
+        if time.time() - self.given.get(key, 0) > 300 and not re.search(r"\b(?:again|refresh|latest|right now|live)\b", text, re.I) and (said := self.ahead.ready(key)):
+            self.given[key] = time.time()
+            self.speed.add("ready", time.time() - began)
+            return said
+        jobs, how = self.smith.match(text), "tool"
+        if not jobs:
+            jobs, how = splitter.direct(text, hands.apps(), [f["text"] for f in self.mem.facts()]), "direct"
+            if jobs and any(n == "look_up" for n, _ in jobs):
+                if self.ghosts.possible() and self.brain.ready():
+                    how = "web"
+                else:
+                    jobs = None
+        old = None if jobs else self.mem.known(key)
+        if old and simple.stands_alone(key):
+            jobs, how = old["jobs"], "web" if any(n == "look_up" for n, _ in old["jobs"]) else "talk"  # the same words as before need the same jobs
+        if jobs:
+            log.info("splitter: %s", ", ".join(n for n, _ in jobs))
+            said = " ".join(o["text"] for o in splitter.run(self, jobs) if o["text"])
+        else:
+            said, jobs, how = splitter.think(self, text)
+        took = time.time() - began
+        log.info("answered in %.1f s (%s)", took, how)
+        self.speed.add(how, took)
+        sure = [f for f in self.found if f["sure"]]
+        if how == "web" and jobs and simple.stands_alone(key) and all(n == "look_up" and a and a.get("then") != "go_on" for n, a in jobs):
+            self.mem.asked(key, text, jobs, took, said if len(sure) == len(jobs) else "", before)
+            if len(jobs) == 1 and sure:
+                self.smith.consider(text, sure[0], took, (old or {}).get("times", 0) + 1)
+        elif jobs and [n for n, _ in jobs] == ["use_laptop"] and simple.stands_alone(key):
+            self.mem.asked(key, text, jobs, took, "", before)
+        return said
+
+    # ---- the hidden helpers
+    def look_up(self, jobs):
+        """Send a helper for each question, all at the same time. Returns what they found, each with 'said'."""
+        work = ghosts.Work("Searching")
+        self.begin(work)
+        try:
+            out = self.ghosts.look_up(jobs, work, lambda: self.send("state"))
+        finally:
+            self.end(work)
+        out = [o or {"question": j["question"], "answer": "", "why": "I stopped", "sure": False, "url": "", "host": "", "links": set()} for o, j in zip(out, jobs)]
+        self.found += out
+        for o in out:
+            o["said"] = self.sentences([o])
+        if work.halt.is_set():
+            out[0]["said"] = "I stopped looking, as you wished."
+            for o in out[1:]:
+                o["said"] = ""
+        return out
+
+    @staticmethod
+    def sentences(out):
+        """What the helpers brought back, as something to say."""
+        said = []
+        for o in out:
+            words = rules.hide_secrets(tidy(o["answer"])) if o["answer"] else ""
+            if not words:
+                said.append(f"I could not find out this: {o['question'].rstrip('?. ')}.")
+            elif not o["sure"]:
+                said.append(words if re.search(r"\b(?:not|no)\b", words[:60]) else f"I am not sure about this: {words}")
+            else:
+                said.append(words + ("" if words[-1] in ".!?" else ".") + (f" I read it on {o['host']}." if o["host"] else " I read it in the results of a web search." if o["url"] else ""))
+        return " ".join(said)
 
     # ---- doing
     def do(self, action: str, args: dict, said_yes=False) -> str:
@@ -257,16 +353,28 @@ class Igris:
                 ask += f" You changed {len(changed)} of my files. They will be replaced, and I keep a copy of yours."
         elif action == "use_laptop":
             text, eyes = " ".join(str(args["task"]).split())[:600], self.brain.eyes()
-            if self.task:
+            if any(t.on_screen for t in self.working):
                 return "I am still busy with the last task. Say stop if I should leave it."
             if not hands.ready() or not eyes:
-                return "For that I need a Windows laptop." if not hands.ready() else "For that I need a brain that can look at pictures. Say \"open brain\" and add a free key from Google Gemini or Groq."
-            ask = f"Shall I use your laptop for this: {text.rstrip('.')}? Pictures of your screen go to {eyes} while I work. Press Esc or move the mouse to stop me."
+                return "For that I need a Windows laptop." if not hands.ready() else "For that I need a brain. Say \"open brain\" and add a free key there."
+            ask = f"Shall I use your laptop for this: {text.rstrip('.')}? What is on your screen goes to {eyes} while I work. Press Esc or move the mouse to stop me."
+        elif action == "watch_me":
+            if not hands.ready():
+                return "I can watch your hands only on Windows."
+            if self.task:
+                return "I am still busy with the last task. Say stop if I should leave it."
+            ask = ("Shall I watch your hands to learn this? I see the names of the buttons you press and the text you leave in fields. I leave out password fields and bank windows. "
+                   "The steps then go to my brain once, to make a tool out of them. Say done when you are finished.")
+        elif action in ("keep_tool", "forget_tool"):
+            t = self.mem.tool(int(args["id"]))
+            if not t:
+                return "I have no tool with that number."
+            text, ask = t["name"], self.smith.words(t) if action == "keep_tool" else f"Shall I throw away this tool: {t['name']}?"
         else:
             ask = "Shall I clear our whole talk? My memories and your orders stay." if action == "clear_talk" else \
                 "My memory needs to be brought back from the last good copy. Newer things may be missing. Shall I do it?"
         self._n += 1
-        self.pending = {"id": self._n, "action": action, "args": args, "text": text, "ask": ask, "until": time.time() + WAIT_FOR_YES}
+        self.pending = {"id": self._n, "action": action, "args": args, "text": text, "ask": ask, "until": time.time() + WAIT_FOR_YES, "words": self.words}
         self.send("state")
         return ask
 
@@ -285,9 +393,13 @@ class Igris:
                 return self.send("state")
             if not yes:
                 self.send("state")
+                if p["action"] == "keep_tool":
+                    self.mem.change_tool(int(p["args"]["id"]), kept=2)
                 return self.tell("Then I leave it as it is.")
-            row = {"forget": self.mem.fact, "cancel_order": self.mem.order}.get(p["action"])
-            if row and (row(int(p["args"]["id"])) or {"text": None})["text"] != p["text"]:
+            self.words = p.get("words", self.words)  # what he wanted, not his yes
+            row = {"forget": self.mem.fact, "cancel_order": self.mem.order, "keep_tool": self.mem.tool, "forget_tool": self.mem.tool}.get(p["action"])
+            now = row and row(int(p["args"]["id"])) or {}
+            if row and now.get("text", now.get("name")) != p["text"]:
                 self.send("state")
                 return self.tell("That has changed since I asked, so I left it alone. Please ask me again.")
             try:
@@ -311,7 +423,8 @@ class Igris:
         if not hands.ready():
             return "I can open pages only on Windows."
         hands.open_page(str(a["address"]))
-        return "The page is open."
+        name = str(a.get("_name") or "The page")
+        return f"{name[0].upper()}{name[1:]} is open."
 
     def _do_find_place(self, a):
         rules.check_trace(self.words)  # also what the Monarch really said, not only how the brain put it
@@ -338,17 +451,93 @@ class Igris:
         if at:
             hands.open_page(places.on_map(f"{at[0]},{at[1]}"))
             return f"The camera wrote the place into this photo: {at[0]}, {at[1]}. It is open on the map."
-        place, clue = agent.guess_place(self.brain, hands.shrink(path))
+        place, clue = screen.guess_place(self.brain, hands.shrink(path))
         if not place:
             return "There is no position inside this photo, and I see nothing in it that tells me the place."
         hands.open_page(places.on_map(place))
         return f"There is no position inside this photo, so this is only my guess: {place}. {clue}"
 
     def _do_use_laptop(self, a):
-        if self.task:
+        if any(t.on_screen for t in self.working):
             return "I am still busy with the last task."
-        agent.Agent(self, " ".join(str(a["task"]).split())[:600], hands.Hands()).start()
+        a = screen.Agent(self, " ".join(str(a["task"]).split())[:600], self.laptop())
+        a.said = self.words
+        a.start()
         return "I am on it."
+
+    def screen_done(self, agent, took):
+        """Called by the screen agent at his end."""
+        if agent.good:
+            self.speed.add("tool" if agent.steps else "screen", took)
+            said = getattr(agent, "said", "") or agent.task
+            self.smith.consider_screen(said, agent, took, (self.mem.known(simple.plain(said)) or {}).get("times", 1))
+
+    # ---- facts from the internet and the team
+    def _do_look_up(self, a):
+        if not self.ghosts.possible():  # no browser for the helpers, so at least a search on the screen
+            return self._do_open_page({"address": "https://www.google.com/search?q=" + ghosts.quote_plus(str(a.get("search") or a["question"])), "_name": "A web search for it"})
+        return self.look_up([a])[0]["said"]
+
+    def _do_weather(self, a):
+        try:
+            return facts.weather(str(a["place"]), self.brain.lines)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.info("weather: %s", e)
+            if self.brain.ready() and self.ghosts.possible():  # then a helper looks for it
+                return self._do_look_up({"question": f"What is the weather in {a['place']} now and tomorrow?", "search": f"weather {a['place']}"})
+            return "I cannot reach the weather service. Please check the internet."
+
+    def _do_play(self, a):
+        if not hands.ready():
+            return "I can play something only on Windows."
+        what = " ".join(str(a["what"]).split())[:120]
+        url, first = facts.video(what)
+        hands.open_page(url)
+        return f"I play {what} on YouTube." if first else f"Here are the videos for {what}."
+
+    def _do_think_hard(self, a):
+        return self.brain.ask([{"role": "user", "content": str(a.get("question") or self.words)}], tools=None, strong=True)["content"]
+
+    def _do_run_tool(self, a):
+        return self.smith.run(int(a["id"]), a.get("slots") if isinstance(a.get("slots"), dict) else {})
+
+    def _do_keep_tool(self, a):
+        self.mem.change_tool(int(a["id"]), kept=1)
+        t = self.mem.tool(int(a["id"]))
+        return f"I keep it. Say \"{toolsmith.fill(t['recipe']['say'][0], t['recipe']['slots'])}\" whenever you need it."
+
+    def _do_forget_tool(self, a):
+        return "The tool is gone." if self.mem.drop_tool(int(a["id"])) else "I have no tool with that number."
+
+    def _do_watch_me(self, a):
+        said = " ".join(str(a.get("said") or "").split())[:200]
+        watch.Watch(self, said, self.laptop(), lambda name: (hands.best_app(name, hands.apps()) or {}).get("Name", "")).start()
+        return "I am watching. Do it once, slowly, and then say done."
+
+    def _do_test_tricks(self, a):
+        if not self.brain.ready() or not self.ghosts.possible():
+            return "For that my helpers need a brain key and Edge or Chrome."
+        if self.traitor.lock.locked():
+            return "The attack is already running."
+        work = ghosts.Work("The Traitor attacks my helpers")
+        self.begin(work)
+
+        def go():
+            try:
+                said = self.traitor.attack(work.halt)
+            finally:
+                self.end(work)
+            if said:
+                self.tell(said)
+        threading.Thread(target=go, daemon=True).start()
+        return f"I attack my own helpers now, with {len(traitor.TRICKS)} harmless tricks on my own pages. It takes about a minute, and then I tell you."
+
+    def _do_night_work(self, a):
+        self.set(owl=a.get("on") is not False)
+        return "I will prepare things while the laptop is idle and on the charger." if self.settings()["owl"] else "I will not work while the laptop is idle any more."
+
+    def _do_speed(self, a):
+        return self.speed.words(self.brain.speed())
 
     def _do_remember(self, a):
         self.mem.remember(str(a["text"]), str(a.get("about", "other")))
@@ -362,11 +551,20 @@ class Igris:
         return "It is forgotten." if self.mem.forget(int(a["id"])) else "I have no memory with that number."
 
     def _do_add_order(self, a):
-        i = self.mem.add_order(str(a["text"]), a.get("time") or None, str(a.get("repeat") or "once"))
+        try:
+            i = self.mem.add_order(str(a["text"]), a.get("time") or None, str(a.get("repeat") or "once"), a.get("day") or None)
+        except ValueError as e:
+            if "already over" in str(e):
+                return "That moment is already over, so I cannot remind you then."
+            raise
         o = self.mem.order(i)
         if not o["time"]:
             return f"Your order is kept: {o['text'].rstrip('.')}."
-        return f"I will remind you {'every day' if o['repeat'] == 'daily' else 'once'} at {o['time']}: {o['text'].rstrip('.')}."
+        when = "every day" if o["repeat"] == "daily" else "once"
+        if o["day"]:
+            ahead_ = (datetime.fromisoformat(o["day"]).date() - datetime.now().date()).days
+            when = "today" if not ahead_ else "tomorrow" if ahead_ == 1 else f"on {datetime.fromisoformat(o['day']):%A, %d %B}"
+        return f"I will remind you {when} at {o['time']}: {o['text'].rstrip('.')}."
 
     def _do_cancel_order(self, a):
         return "The order is gone." if self.mem.cancel_order(int(a["id"])) else "I have no order with that number."
@@ -420,6 +618,7 @@ class Igris:
         return "The new version is in place. I will start again now."
 
     def _do_rest(self, a):
+        self.stop_work()
         self.awake, self.pending = False, None
         return f"I will rest, {self.me}. Your reminders still work. Say Arise when you need me."
 
@@ -428,6 +627,15 @@ class Igris:
         if self.awake:
             (paths.home() / "stay-awake").touch()
         threading.Timer(1.5, self.stopping.set).start()
+
+    def close(self):
+        """The end: no helper, no hidden browser and no open memory stays behind."""
+        self.stopping.set()
+        self.stop_work()
+        self.owl.halt.set()
+        self.ghosts.browser.close(last=True)
+        with self.busy:
+            self.mem.close()
 
     # ---- the quiet work behind
     def tick(self, now=None):
@@ -439,12 +647,27 @@ class Igris:
             if not self.ears:
                 self.on_call()
 
+    def offer(self):
+        """The Toolsmith has something new: ask for the yes in a quiet moment."""
+        last = self.mem.talk(1)
+        if not self.smith.offers or not self.awake or self.pending or self.working or last and time.time() - last[-1]["at"] < 4 or not self.busy.acquire(blocking=False):
+            return
+        try:
+            i = self.smith.offers.pop(0)
+            if (self.mem.tool(i) or {"kept": 1})["kept"] == 0:
+                self.tell(self.do("keep_tool", {"id": i}))
+        finally:
+            self.busy.release()
+
     def run(self):
-        """Reminders, a daily copy of the memory and a daily look for a newer version."""
+        """Reminders, new tools, the Night Owl, a daily copy of the memory and a daily look for a newer version."""
         began, looked = time.time(), 0.0
         while not self.stopping.wait(5):
             try:
                 self.tick()
+                self.offer()
+                self.owl.look()
+                self.ghosts.browser.rest()
                 if time.time() - began > 30:  # this version stands, so the way back is no longer needed
                     (paths.home() / "updated.json").unlink(missing_ok=True)
                 if time.time() - looked > 6 * 3600:
@@ -454,9 +677,3 @@ class Igris:
                     self.send("state")
             except Exception:
                 log.exception("quiet work")
-
-
-def _tidy(text):
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
-    text = re.sub(r"[*_`#]{1,3}(?=\S)|(?<=\S)[*_`]{1,3}", "", text).strip()
-    return rules.hide_secrets(text) or "I am here."

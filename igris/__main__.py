@@ -4,6 +4,7 @@ import json
 import logging
 import sys
 import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +38,7 @@ def selftest() -> int:
     from . import rules
     from .core import Igris
     me = Igris()
+    me.ahead.warmed = time.time()  # no browser for this short look
     me.mem.remember("The front door faces the road.", "place")
     try:
         rules.check("open_any_app", {})
@@ -45,7 +47,7 @@ def selftest() -> int:
         pass
     me.wake()
     ok = me.awake and me.mem.facts() and (Path(__file__).parent / "ui" / "index.html").exists()
-    me.mem.close()
+    me.close()
     return 0 if ok else 1
 
 
@@ -99,8 +101,7 @@ def main() -> int:
     door.shutdown()
     if not me.restart:
         (paths.home() / "run.json").unlink(missing_ok=True)
-    with me.busy:
-        me.mem.close()
+    me.close()
     log.info("Igris stopped")
     return 42 if me.restart else 0
 
