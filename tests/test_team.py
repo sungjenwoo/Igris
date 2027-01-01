@@ -146,10 +146,7 @@ class GhostHands(WithBrowser):
             got = self.ask()
         self.assertEqual((got["answer"], self.team.engine), ("It opens early.", 1))
         self.assertLess(got["seconds"], 10)
-        for _ in range(100):  # also the pages that never came are closed
-            if not self.team.browser.tabs:
-                break
-            time.sleep(.05)
+        self.until(lambda: not self.team.browser.tabs)  # also the pages that never came are closed
         self.assertEqual(self.team.browser.tabs, [])
 
     def test_he_remembers_which_search_engine_answers(self):

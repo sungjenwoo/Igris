@@ -192,10 +192,7 @@ class Helpers(Team):
         slow = self.stage.pages[LIST]
         self.stage.pages[LIST] = lambda u: (time.sleep(3), slow(u))[1]
         threading.Thread(target=self.me.hear, args=("when does the sunrise bakery open",), daemon=True).start()
-        for _ in range(100):
-            if self.me.task:
-                break
-            time.sleep(.02)
+        self.until(lambda: self.me.task)
         self.assertFalse(self.me.task.on_screen)  # the Monarch keeps his mouse, keyboard and Esc key
         began = time.time()
         self.me.hear("stop")
@@ -241,10 +238,7 @@ class Tools(Team):
             real = self.me.ghosts.look_up
             with mock.patch.object(self.me.ghosts, "look_up", lambda *a: (time.sleep(1.5), real(*a))[1]):
                 self.me.hear("what is the gold price in Hyderabad")
-            for _ in range(200):
-                if self.me.smith.offers:
-                    break
-                time.sleep(.05)
+            self.until(lambda: self.me.smith.offers)
         self.assertTrue(self.me.smith.offers, "no tool was built")
 
     def test_builds_a_tool_and_uses_it_without_thinking(self):
@@ -321,13 +315,10 @@ class ScreenTools(t.ScreenAgent):
         n = len(self.ai.seen)
         with mock.patch.object(core.Igris, "laptop", staticmethod(lambda: h)):
             self.me.hear("write happy new year to Ravi on whatsapp")
-            for _ in range(300):
-                if self.me.pending:
-                    self.assertEqual(self.me.pending["ask"], "Shall I press \"Send\"?")  # a tool never sends by itself
-                    self.me.hear("yes")
-                if not self.me.task:
-                    break
-                time.sleep(.01)
+            self.until(lambda: self.me.pending)
+            self.assertEqual(self.me.pending["ask"], "Shall I press \"Send\"?")  # a tool never sends by itself
+            self.me.hear("yes")
+            self.until(lambda: self.said() == "I wrote to Ravi.")
         self.assertEqual(h.did, [("app", "WhatsApp"), ("click", "Ravi See you"), ("click", "Type a message"), ("type", "happy new year"), ("click", "Send")])
         self.assertEqual((self.said(), len(self.ai.seen)), ("I wrote to Ravi.", n))
 
@@ -340,10 +331,7 @@ class ScreenTools(t.ScreenAgent):
         h = t.FakeLaptop({"desk": {"title": "Desktop | Progman", "things": []}})
         with mock.patch.object(core.hands, "ready", lambda: True), mock.patch.object(core.Igris, "laptop", staticmethod(lambda: h)), mock.patch.object(core.screen.Agent, "_find", lambda s, w, m, f=core.screen.Agent._find: f(s, w, 0)):
             self.me.smith.run(tool["id"], {"who": "Ravi", "text": "hi"})
-            for _ in range(200):
-                if not self.me.task:
-                    break
-                time.sleep(.01)
+            self.until(lambda: "stopped at step 2" in self.said() and self.me.pending)
         self.assertIn("stopped at step 2", self.said())
         self.assertIn("Shall I use your laptop for this: Write hi to Ravi on WhatsApp?", self.said())
         self.assertEqual(self.me.pending["action"], "use_laptop")
@@ -357,10 +345,7 @@ class ScreenTools(t.ScreenAgent):
         self.ai.answers += [t.step("done", "Mom wrote good night.")]
         with mock.patch.object(core.Igris, "laptop", staticmethod(lambda: h)):
             self.me.smith.run(tool["id"], {"who": "Mom"})
-            for _ in range(300):
-                if not self.me.task:
-                    break
-                time.sleep(.01)
+            self.until(lambda: self.said() == "Mom wrote good night.")
         self.assertEqual((h.did, self.said(), len(self.ai.seen) - n), ([("app", "WhatsApp"), ("click", "Mom Good night 21:04")], "Mom wrote good night.", 1))
 
 
@@ -424,10 +409,7 @@ class WatchMe(t.Base):
         w.start()
         self.assertIn("I am watching your hands", core.ahead and self.me.task.label)
         self.me.hear("done")
-        for _ in range(300):
-            if self.me.smith.offers:
-                break
-            time.sleep(.01)
+        self.until(lambda: self.me.smith.offers)
         self.assertIn("did it by hand", json.dumps(f.seen[0]))
         self.assertIn("I can do this by myself now: Open my chat", self.me.smith.words(self.me.mem.tool(self.me.smith.offers[0])))
 
@@ -471,9 +453,7 @@ class AheadAndOwl(Team):
         self.me.set(owl=True)
         self.assertEqual(flown, [])
         o.look()
-        for _ in range(100):
-            if flown and not o.thread: break
-            time.sleep(.01)
+        self.until(lambda: flown and not o.thread)
         o.look()  # not again at once
         self.assertEqual(len(flown), 1)
 

@@ -46,7 +46,7 @@
  "tests/desktop.py": "21065533ba1a1c2ef4e29f7f8e2a8ae1170123d5b736e96f696564cb342165de",
  "tests/laptop.py": "6a8c6d87b0520aa4db23fdbb38f5857978703ce51dbfac20e80d20a98b15dabd",
  "tests/live.py": "f1c27ff5e28684f1118a8f590b19294be8854a082a56cb944337d33a22a5388d",
- "tests/test_agents.py": "3c9e8faa83053cab4f27ef7209e02fda3693ab912a5eb2ed91bb59c632c4cc5e",
- "tests/test_igris.py": "a97b6d5c8ddd38fce1e2967b8ff45450c003f10a0c3ae5604894694ecb76e6b9",
- "tests/test_team.py": "c3acaea5f0743b91a9fbcc490b8c2a7656e85ab746f9e54a3a96d43e33ac14b0"
+ "tests/test_agents.py": "d042e0a418d436703d54b8f22217aecc3d4233fdbcbffc01a6e21312c3e23626",
+ "tests/test_igris.py": "f1cbbc93d7c12d54086d8f56cd65ce8cb80733335271ae705515f7d96ffe9e09",
+ "tests/test_team.py": "beecd3fd86befa0e146fa587c93068071f013c55af2b59506115e934dded3443"
 }

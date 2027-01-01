@@ -81,6 +81,12 @@ class Base(unittest.TestCase):
 
     def last(self): return self.me.mem.talk()[-1]["text"]
 
+    def until(self, there, seconds=10):
+        """Waits for something that another thread does. A busy computer may need long, and the test itself says what is wrong."""
+        end = time.time() + seconds
+        while not there() and time.time() < end:
+            time.sleep(.01)
+
 
 class Rules(unittest.TestCase):
     def test_secrets_are_hidden(self):
@@ -839,9 +845,7 @@ class ScreenAgent(Base):
             self.me.hear("look for a hospital on my laptop")
             self.assertIn("What is on your screen goes to Google Gemini", self.me.pending["ask"])
             self.me.hear("yes")
-            for _ in range(200):
-                if not self.me.task: break
-                time.sleep(.01)
+            self.until(lambda: self.said() == "Done here.")  # he speaks after the work has ended
         self.assertEqual(self.said(), "Done here.")
 
     def test_pictures_go_to_a_model_that_sees(self):
