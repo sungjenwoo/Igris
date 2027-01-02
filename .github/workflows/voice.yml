@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.13", "3.14"]
+        python: ["3.10", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,8 +23,8 @@ jobs:
       - name: The tests that need numpy
         shell: pwsh
         run: |
-          $env:PYTHONPATH = (Get-ChildItem "$env:LOCALAPPDATA\Igris\voice" -Directory -Filter "python*").FullName
-          python -m unittest tests.test_voice
+          $env:PYTHONPATH = (Get-ChildItem "$env:LOCALAPPDATA\Igris\voice" -Directory -Filter "python3*").FullName
+          if ("${{ matrix.python }}" -ne "3.15") { python -m unittest tests.test_voice } else { & "$env:LOCALAPPDATA\Igris\voice\python\python.exe" -m unittest tests.test_voice }
       - name: A sound cable, because this computer has no speaker and no microphone
         uses: LABSN/sound-ci-helpers@v1
       - name: Let apps use the microphone
@@ -32,9 +32,13 @@ jobs:
         run: |
           foreach ($k in "HKLM:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged") {
             New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name Value -Value Allow }
-      - name: Start him
+      - name: Start him the way a person does, in the newest Python of this computer
+        if: matrix.python == '3.10'
         shell: cmd
         run: call Igris.bat --no-window
+      - name: Start him in this Python
+        if: matrix.python != '3.10'
+        run: python start.py --launch --no-window
       - name: Talk to him
         run: python tests/voice.py talk .
         timeout-minutes: 5

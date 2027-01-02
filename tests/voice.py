@@ -36,10 +36,18 @@ def human(folder):
     return out
 
 
+def in_the_right_python():
+    """His parts may need another Python than this one: then the rest runs there."""
+    if fetch.python() != sys.executable:
+        sys.stdout.flush()
+        os._exit(subprocess.run([fetch.python(), *sys.argv]).returncode)
+
+
 def parts():
     began = time.time()
     fetch.get(lambda share: None)
     print(f"ok: everything is fetched in {time.time() - began:.0f} s, missing now: {fetch.missing()}")
+    in_the_right_python()
     began = time.time()
     fetch.get()
     assert time.time() - began < 1
@@ -74,6 +82,7 @@ def parts():
 
 def talk():
     """Speaks into the sound cable and looks what the running Igris does. His own voice comes back through the same cable, much louder than in a room."""
+    in_the_right_python()
     sys.path.insert(0, str(fetch.packages()))
     import numpy as np
 
@@ -125,6 +134,8 @@ def talk():
             if np.abs(x.astype(int)).max() < 60:
                 return time.sleep(.6)
             time.sleep(.1)
+    if not call("state")["speech"]["there"]:  # he runs in another Python than the first step, and brings what that one needs
+        print("he says:", call("set_up_voice", {})["text"])
     until("he hears", lambda s: s["voice"] and s["speech"]["mic"] == "ok", 60)
     say("Arise!")
     until("Arise wakes him", lambda s: s["awake"])

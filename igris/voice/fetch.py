@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import sys
+import sysconfig
 import tarfile
 import threading
 import time
@@ -39,6 +40,8 @@ PYTHONS = {
              "1ced230bdd02f4d50106ce5c41e5f9142b45248e67ca532c84439d0475932bb8", 2353481), ("https://files.pythonhosted.org/packages/a3/2e/235b4d96619931192c91660805e5e49242389742a7a82c27665021db690c/numpy-2.3.5-cp314-cp314-win_amd64.whl",
              "e6a0bc88393d65807d751a614207b7129a310ca4fe76a74e5c7da5fa5671417e", 12919388)],
 }
+# For a Python that is newer than these, or not a 64-bit one: a small Python of his own, from python.org's packages on nuget.org.
+OWN = ("https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg", "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5", 14826465)
 BOTH = ("https://files.pythonhosted.org/packages/94/38/64356ad97f68fffcf01fe7545407ad18a2ea86c1ffae5b0950f7fac73638/sherpa_onnx_core-1.13.8-py3-none-win_amd64.whl",
         "5579e80196d516e6dae23c8f629292ce3142ab8869925d32b94612fd86f93733", 16903581)
 MODELS = [  # what it makes on the disk, what it is, file, fingerprint, bytes
@@ -62,26 +65,35 @@ def folder():
     return paths.sub("voice")
 
 
+def kind():
+    """Which of PYTHONS fits: the Python that runs Igris, or else his own."""
+    k = f"{sys.version_info[0]}{sys.version_info[1]}"
+    return k if k in PYTHONS and sys.maxsize > 2 ** 32 and not sysconfig.get_config_var("Py_GIL_DISABLED") else "own"
+
+
+def python():
+    """The Python that runs the voice box."""
+    return sys.executable if kind() != "own" else str(folder() / "python" / "python.exe")
+
+
 def packages():
-    return folder() / f"python{sys.version_info[0]}{sys.version_info[1]}-{VERSION}"
+    return folder() / f"python{kind().replace('own', '313')}-{VERSION}"
 
 
 def possible():
     """'' or why this computer cannot have the voice."""
     if sys.platform != "win32":
         return "my voice works only on Windows"
-    if sys.maxsize < 2 ** 32 or os.environ.get("PROCESSOR_ARCHITECTURE", "AMD64").upper() not in ("AMD64", "X86"):
-        return "my voice needs the usual 64-bit Python"
-    if f"{sys.version_info[0]}{sys.version_info[1]}" not in PYTHONS:
-        return f"my voice needs Python 3.10 to 3.14, and this is {sys.version_info[0]}.{sys.version_info[1]}"
+    if (os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "AMD64")).upper() != "AMD64":
+        return "my voice needs 64-bit Windows with an Intel or AMD processor"
     return ""
 
 
 def missing(all_of_it=True):
     """[(where it goes, address, fingerprint, bytes)] of everything that is not there yet."""
-    out = []
+    out = [(folder() / "python", *OWN)] if kind() == "own" and not (folder() / "python").exists() else []
     if not packages().exists():
-        out += [(packages(), *row) for row in PYTHONS.get(f"{sys.version_info[0]}{sys.version_info[1]}", []) + [BOTH]]
+        out += [(packages(), *row) for row in PYTHONS[kind().replace("own", "313")] + [BOTH]]
     return out + [(folder() / name, FROM + file, sha, size) for name, _, file, sha, size in MODELS if not (folder() / name).exists() and (all_of_it or name != LAST)]
 
 
@@ -135,7 +147,16 @@ def _safe(names):
 
 def _unpack(file, url, to):
     """Everything goes into a new folder first, so a half part never looks like a whole one."""
-    if url.endswith(".whl"):
+    if url.endswith(".nupkg"):
+        with zipfile.ZipFile(file) as z:
+            for n in z.namelist():
+                if n.startswith("tools/") and not n.endswith("/") and not n.startswith(("tools/include/", "tools/libs/", "tools/Lib/site-packages/", "tools/Lib/ensurepip/", "tools/Lib/venv/")):
+                    _safe([n])
+                    p = to / n[6:]
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(n) as a, open(p, "wb") as b:
+                        shutil.copyfileobj(a, b)
+    elif url.endswith(".whl"):
         with zipfile.ZipFile(file) as z:
             names = [n for n in z.namelist() if ".data/" not in n]
             _safe(names)
@@ -163,7 +184,7 @@ def get(progress=lambda share: None, halt=None, all_of_it=True):
             file = _load(url, sha, size, lambda have: progress((done + min(have, size)) / total), halt)
             done += size
             new = to.with_name(to.name + ".new")
-            if url.endswith((".whl", ".tar.bz2")):
+            if url.endswith((".whl", ".tar.bz2", ".nupkg")):
                 if new not in ready_:
                     shutil.rmtree(new, ignore_errors=True)
                     ready_.append(new)

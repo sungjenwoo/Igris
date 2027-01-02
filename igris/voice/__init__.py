@@ -21,7 +21,7 @@ HIDE = 0x08000000 if sys.platform == "win32" else 0
 
 class Voice:
     def __init__(self, igris, command=None):
-        self.me, self.command, self.box, self.lock = igris, command or [sys.executable, "-m", "igris.voice.box"], None, threading.Lock()
+        self.me, self.command, self.box, self.lock = igris, command, None, threading.Lock()
         self.ears = igris.listen()
         self.mic, self.voices, self.speaker, self.trouble, self.last = "", [], "", "", ""
         self.share, self.halt, self.up, self.talking, self.sound = None, threading.Event(), False, False, 0.0
@@ -85,7 +85,7 @@ class Voice:
                 continue
             began = time.time()
             try:
-                with subprocess.Popen(self.command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", creationflags=HIDE) as self.box:
+                with subprocess.Popen(self.command or [fetch.python(), "-m", "igris.voice.box"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", creationflags=HIDE) as self.box:
                     for line in self.box.stdout:
                         try:
                             a = json.loads(line)

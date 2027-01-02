@@ -35,7 +35,7 @@ He has three voices and takes the first one that is ready:
 2. **Google's voice**, with the Gemini key of his brain. It has a free limit too.
 3. **The voice on this laptop.** It needs no internet and has no limit.
 
-The voice works with Python 3.10 to 3.14 on the usual 64-bit Windows. On a laptop that speaks loudly, put the volume at half, so that he hears you over himself.
+The voice needs 64-bit Windows with an Intel or AMD processor. When the Python on your laptop does not fit, he brings a small one for himself only. On a laptop that speaks loudly, put the volume at half, so that he hears you over himself.
 
 ## On your desktop
 

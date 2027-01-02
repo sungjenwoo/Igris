@@ -312,13 +312,30 @@ class Fetch(Base):
             self.assertFalse((home / "bad").exists())
         self.assertTrue(any(h.get("Range") == "bytes=50-" for _, _, h in w.seen))
 
+    def test_a_python_that_does_not_fit(self):
+        """With a Python that is too new he brings a small one for his voice."""
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, "w") as z:
+            for n in ("tools/python.exe", "tools/Lib/json/__init__.py", "tools/include/Python.h", "python.nuspec"):
+                z.writestr(n, "x")
+        with mock.patch.object(sys, "version_info", (3, 15, 1)):
+            rows = [r[0].name for r in fetch.missing()]
+            self.assertEqual((fetch.kind(), rows[:2], rows.count("python313-1")), ("own", ["python", "python313-1"], 3))
+            self.assertEqual(Path(fetch.python()), fetch.folder() / "python" / "python.exe")
+        for v in ((3, 10, 0), (3, 14, 2)):
+            with mock.patch.object(sys, "version_info", v), mock.patch.object(fetch.sysconfig, "get_config_var", lambda n: 0):
+                self.assertEqual((fetch.python(), fetch.packages().name), (sys.executable, f"python{v[0]}{v[1]}-1"))
+        to = Path(self.dir) / "own"; to.mkdir()
+        fetch._unpack(pack, "https://x/python.nupkg", to)
+        self.assertEqual(sorted(p.name for p in to.rglob("*") if p.is_file()), ["__init__.py", "python.exe"])
+
     def test_no_strange_paths(self):
         for n in ("../x", "/x", "C:\\x", "a\\..\\b"):
             with self.assertRaises(RuntimeError):
                 fetch._safe([n])
 
     def test_everything_has_a_fingerprint(self):
-        for row in [r for v in fetch.PYTHONS.values() for r in v] + [fetch.BOTH] + [m[2:] for m in fetch.MODELS]:
+        for row in [r for v in fetch.PYTHONS.values() for r in v] + [fetch.BOTH, fetch.OWN] + [m[2:] for m in fetch.MODELS]:
             self.assertRegex(row[1], r"^[0-9a-f]{64}$")
             self.assertGreater(row[2], 100_000)
             self.assertFalse(row[0].startswith("http:"))
