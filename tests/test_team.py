@@ -76,6 +76,20 @@ class HiddenBrowser(WithBrowser):
         self.team.warm_up = ghosts.begin(self.team.warm).get(timeout=5)  # nothing comes back after the end
         self.assertIsNone(b.wire)
 
+    def test_a_page_that_never_wakes_up_is_replaced(self):
+        tab = self.team.browser.tab()
+        sleeping, call = tab.session, tab.wire.call
+        tab.wire.on[sleeping] = lambda *a: None
+
+        def answer(method, params=None, session=None, timeout=8.0):
+            if session == sleeping and method != "Page.navigate":
+                raise web.Lost(f"{method} took too long")
+            return call(method, params, session, timeout)
+        tab.wire.call = answer
+        self.assertEqual(tab.go("data:text/html,<p>Here is the page after all</p>")["lines"], ["Here is the page after all"])
+        self.assertNotEqual(tab.session, sleeping)
+        self.assertEqual(tab.go("data:text/html,<p>And the next one</p>")["lines"], ["And the next one"])
+
     def test_a_closed_page_keeps_nobody_waiting(self):
         self.stage(**{"https://a.example/one": ...})
         tab = self.team.browser.tab(self.team.stage)

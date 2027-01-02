@@ -1,5 +1,6 @@
 """Tries the real voice on a real Windows computer: fetches it, listens to Windows' own voices, and, when there is a sound cable, talks to the running Igris.
 usage: python tests/voice.py parts | echo | talk [folder for the sound he made]"""
+import base64
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ import threading
 import time
 import urllib.request
 import wave
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -103,13 +105,22 @@ def play(x):
     out.close()
 
 
+def show(name, x):
+    """A line that was not understood, written into the log, so that it can be listened to. These voices are made by Windows, and nobody's room is in it."""
+    import numpy as np
+    y = np.asarray(x, float) / 32768
+    small = ((np.sign(y) * np.log1p(255 * np.abs(y)) / np.log(256) + 1) * 127.5).astype(np.uint8).tobytes()
+    text = base64.b64encode(zlib.compress(small, 9)).decode()
+    print(f"SOUND {name}", *(text[i:i + 3000] for i in range(0, len(text), 3000)), "END", sep="\n", flush=True)
+
+
 def echo():
     """He speaks into the cable and hears himself as loud as the person. How well does he take his own voice out, and does he hear 'stop'?"""
     in_the_right_python()
     sys.path.insert(0, str(fetch.packages()))
     import numpy as np
 
-    from igris.voice import ears, effect, mouth, sound
+    from igris.voice import ears, effect, mouth, sound, words
     h, m, news, rows = ears.Hearing(fetch.folder()), mouth.Mouth(fetch.folder() / fetch.LAST), [], []
     parts_ = [effect.wear(x, mouth.RATE, v.speed) for x, v in m.speak(["My Monarch, you called, and I have risen.", "The house is quiet, every door is closed, and nobody walks in your yard tonight.", "I keep my watch until the morning comes."])]
     e = ears.Ears(h, lambda k, d: (news.append((time.time(), k, d)), print(f"   {time.time() - began:.2f} s: {k} {d}"))[0])
@@ -144,7 +155,22 @@ def echo():
         print(f"his sound comes back after {late / 16} ms. Microphone {loud(mic)}, his own {loud(own)}, left {loud(left)}, pieces {len(rows)}")
         print("ok: stop was heard" if hit else "not ok: stop was not heard", [round(t - said, 2) for t in hit])
         good += bool(hit)
-    assert good == 2
+    raw, take, missed = [], e.take, 0
+    e.take = lambda x: (raw.append(x.copy()), take(x))
+    for round_ in range(2):  # short lines right after he has spoken
+        for n in (0, 1):
+            for text in ("Igris, no.", "Igris, rest.", "Igris, clear our talk."):
+                sp.add(parts_[0], int(effect.LEAD * mouth.RATE), int(effect.TAIL * mouth.RATE))
+                time.sleep(len(parts_[0]) / mouth.RATE - effect.TAIL + 1.5)
+                news.clear(); raw.clear()
+                play(lines[n, text])
+                time.sleep(.9)
+                got = [words.heard(d["text"], d["named"]) for _, k, d in news if k == "heard"]
+                if not any(named for named, _ in got):
+                    missed += 1
+                    show(f"{n} {text}", np.concatenate(raw))
+    print(f"{'ok' if not missed else 'not ok'}: {12 - missed} of 12 short lines with his name")
+    assert good == 2 and not missed
 
 
 def talk():
@@ -168,6 +194,8 @@ def talk():
             if test(s):
                 return print(f"ok: {what} ({time.time() - began:.1f} s)")
             time.sleep(.1)
+        with lock:
+            show(what, np.concatenate(heard[-1000:]))
         raise SystemExit(f"not ok: {what}. Talk: {s['talk'][-4:]} Voice: {s['speech']}")
     heard, lock, stop = [], threading.Lock(), threading.Event()
 

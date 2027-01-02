@@ -202,7 +202,7 @@ if sys.platform == "win32":
     class Mic(_Wave):
         """Gives pieces of 32 ms. It changes by itself when Windows uses another microphone."""
         def __init__(self):
-            super().__init__("waveIn", HEAR, 1, WINDOW * 2, 24, "microphone")
+            super().__init__("waveIn", HEAR, 1, WINDOW * 2, 96, "microphone")  # three seconds of room, for a moment when the laptop is busy
             self.uses, self.looked = device("waveIn"), time.time()
             for x in self.heads:
                 MM.waveInAddBuffer(self.h, ctypes.byref(x), ctypes.sizeof(Head))

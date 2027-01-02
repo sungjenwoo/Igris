@@ -33,7 +33,7 @@
  "igris/team/toolsmith.py": "ea489503197f3f2c8f1989431083213c2ed9bfdc99a87d93b563d4e00990cb70",
  "igris/team/traitor.py": "95114fdea7d5b306db66012aa027063611a0966cecae989f5ee630d502b55147",
  "igris/team/watch.py": "4f0e9161ef01b60f3eb4acce26af7086972b936d20c53f9f994bed936929e4b7",
- "igris/team/web.py": "136d375450471815a874073728e49194de0d648a3c4210b42cbc4f79f611d39c",
+ "igris/team/web.py": "256408f95f7ccf8dc22e4ca20926a7bec2d4f77733dad6e7a03043ec9e03ead9",
  "igris/ui/app.css": "0d36f5c7b40c6d939962ec73c4d14b5507eac2b451470dc2a2f1d9d42e3346ae",
  "igris/ui/app.js": "6dcfbba59814ddac1ae048ead2e34a6062ee2db8131164063e36e5e5aca3bcdd",
  "igris/ui/igris.ico": "e67e093224c3cad47d0f127a56126d66b7e82e48883301923fe69fdd2b9dcd56",
@@ -45,7 +45,7 @@
  "igris/voice/effect.py": "fef4cc228527b09b8dc85906728181756afe093662e009dc16cbe3958349b828",
  "igris/voice/fetch.py": "eb8b4971e817520184227e4dcecdbc8c4c70b39d9d9c8c35106f0eaee8607c3d",
  "igris/voice/mouth.py": "83fa591cba53954d304ba724b7c5323d8afa4fc96d91bae35bb03713de0fb2f8",
- "igris/voice/sound.py": "2a10594e9cd3cb61a877f5b13f0fad30dda137fd0e680e7ac79f6a9502b4d28b",
+ "igris/voice/sound.py": "d2ac5d3a8ed285e8381f7bc23155e76f8e4ae82b4bfff23862804a452f1a54c5",
  "igris/voice/words.py": "99140dc7cbda76d774fcc464a66ae71e3950fead46135e024d3a5877caabfbb7",
  "igris/web.py": "c3d8d0c193f69243a2bebb4b7bfea5c2b73dcf044629f6ebd45bf06cdb0c8cec",
  "igris/window.py": "d9745b587736e7efd69db49f78e8f15525f496c99ac9652371e75818d873c142",
@@ -56,8 +56,8 @@
  "tests/live.py": "6313c00243f31f2ee80e99b336e4e02a25dbcfd5e9d375952081fd769df89126",
  "tests/test_agents.py": "6c61c72b20cd2a72a73c9a650cd8fc2a49cb461093546d6f4026885103c7d33a",
  "tests/test_igris.py": "abccbde22a387cd707ec48d8bd68bdddcb8ebe7fa7158875b5891007c1d50d79",
- "tests/test_team.py": "dccdfab7fa12ddddeafdddef76a9159b0feffe8df9f8d9b0cd6a418b737ad7f9",
+ "tests/test_team.py": "9da2ca594b03170b4d3640fd5415339ee4a4294b56c567b21df8d29cd9a58a03",
  "tests/test_voice.py": "2b6bf75ae9f88c22a39bdeb54aa9f9774075427cb48c06181e5d6a9e7e10646f",
  "tests/together.py": "86202185693054f8dd98b0666045aeacfa1cd247e5f44556a7509d501291d564",
- "tests/voice.py": "27edb3b7b0d9cb4931b68e9df811c9b48f587b9d4af1ce69993fcce074778ed5"
+ "tests/voice.py": "b2d9303bc7d5d205fe9996bccf93a68f5a1c5cf36d7594b988a098d600e3dad4"
 }
