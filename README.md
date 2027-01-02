@@ -26,7 +26,7 @@ Say **Arise**. He appears, greets you and listens. Then talk to him as you would
 | `Rest` | He goes. After ten minutes of silence he goes by himself. |
 | `Be quiet` and `Speak again` | He only writes, or speaks again. |
 | `Stop listening` | The microphone is off. Type `listen again`, or right-click his bar. |
-| `Set up your voice` | He fetches the parts he needs, once, about 220 MB. |
+| `Set up your voice` | He fetches the parts he needs, once, about 700 MB (220 MB on a small laptop). |
 | `Open voice` | The page with his voices, the key and the switches. |
 
 He has three voices and takes the first one that is ready:

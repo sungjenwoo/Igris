@@ -70,6 +70,19 @@ class Words(unittest.TestCase):
         self.assertFalse(words.nearly("Alright"))
         self.assertFalse(words.nearly("that was a good film"))
 
+    def test_unfinished(self):
+        for t in ("Open", "Remind me to", "Search for", "Igris", "What is the", "Write an email to my", "Play,"):
+            self.assertTrue(words.unfinished(t), t)
+        for t in ("Open Chrome.", "Turn the light on.", "What time is it?", "Yes.", "Stop", "Igris, rest", "What is it about?"):
+            self.assertFalse(words.unfinished(t), t)
+
+    def test_how_sure(self):
+        self.assertEqual(words.sure([]), 0)
+        self.assertGreater(words.sure([-.01, -.1, -.2, .9, -.05]), .9)
+        self.assertLess(words.sure([-.01, -1.5, -2, -.9, -1]), .4)
+        self.assertEqual(words.listen_for(["My friend Ramesh has the key."])[0], "Igris")
+        self.assertIn("Ramesh", words.listen_for(["My friend Ramesh has the key."]))
+
     def test_his_name(self):
         for t in ("Igress, what time is it", "Agress what time is it", "Hey Agress, what time is it", "Egis, what time is it", "Igrith what time is it", "Iris, what time is it"):
             self.assertEqual(words.heard(t), (True, "what time is it"), t)
@@ -171,6 +184,47 @@ class Talk(Base):
         self.assertIn("It is", self.last())
         self.hears("Hey Igris")
         self.assertIn("I am listening", self.last())
+
+    def test_asks_when_he_is_not_sure(self):
+        self.me.wake()
+        did = []
+        with mock.patch.object(self.v, "hear", did.append):
+            self.hears("Closed the widow", sure=.6)
+            self.assertEqual((did, self.last()), ([], "Did you say: Closed the widow?"))
+            self.hears("Close the window", sure=.95)
+            self.assertEqual(did, ["Close the window"])
+            self.hears("Open the dun looks", sure=.6)
+            self.hears("Yeah, right", sure=.9)
+            self.assertEqual(did[1:], ["Open the dun looks"])
+            self.hears("Open the dun looks", sure=.6)
+            self.hears("No", sure=.9)
+            self.assertIn("say it again", self.last())
+            self.hears("blue mess the", sure=.2)
+            self.assertIn("did not hear that well", self.last())
+            self.assertEqual(len(did), 2)
+            n = len(self.me.mem.talk())
+            self.v.heard_at = time.time() - 60
+            self.hears("people who talk in the room", sure=.6)
+            self.assertEqual((len(self.me.mem.talk()), len(did)), (n, 2))
+            self.hears("Igris, open Chrome", sure=.8, named=True)
+            self.assertEqual(did[-1], "open Chrome")
+            self.hears("Open Chrome", sure=.9, named=True)  # only the small ears heard his name
+            self.assertEqual(did[-1], "Open Chrome")
+
+    def test_offers_better_ears(self):
+        self.gone = [("x", "u", "s", 482_000_000)]
+        self.me.wake()
+        self.settle()
+        with mock.patch.object(fetch, "ready", lambda: True):
+            self.v.heard_at = time.time() - 10
+            self.v._quiet()
+            self.assertIn("better ears", self.last())
+            self.assertIn("482 MB", self.last())
+            with mock.patch.object(fetch, "get", lambda *a: self.gone.clear()):
+                self.me.hear("yes")
+                self.until(lambda: "in place" in self.last())
+                self.until(lambda: not any("_fetch" in x.name for x in threading.enumerate()))
+        self.assertIn(("better", {}), self.sent)
 
     def test_questions(self):
         self.me.wake()
@@ -481,6 +535,7 @@ class Ears(unittest.TestCase):
 
         class Hearing:
             def words(s, x): return me.text
+            def sentence(s, x): return me.text, me.sure
             def speech(s, x): return float(np.abs(x).max()) > .1
             def called(s, x): return me.hit
             def stops(s, x): return False
@@ -488,7 +543,7 @@ class Ears(unittest.TestCase):
 
         class Meter:
             def level(s): return me.level
-        self.level = 0.0
+        self.level, self.sure = 0.0, .9
         self.e = ears.Ears(Hearing(), lambda k, d: self.got.append((k, d)), meter=Meter)
 
     def hear(self, text, seconds=1.0, then=1.0):
@@ -514,6 +569,32 @@ class Ears(unittest.TestCase):
         self.assertEqual((got[-1][0], got[-1][1]["text"]), ("heard", "open Chrome"))
         self.level, self.e.looked, self.got[:] = .5, 0.0, []
         self.assertTrue(self.hear("open Chrome", 2)[-1][1]["sound"])
+
+    def test_waits_when_the_sentence_has_no_end(self):
+        self.e.mode = "awake"
+        ends = lambda got: [d["text"] for k, d in got if k == "heard"]
+        self.assertEqual(ends(self.hear("Remind me to", 1, .9)), [])  # he thinks for a moment
+        self.assertEqual(ends(self.hear("Remind me to call Ravi", 1, .9)), ["Remind me to call Ravi"])
+        self.assertEqual(ends(self.hear("Open the", 1, 1.8))[-1], "Open the")
+        self.assertEqual(self.got[-1][1]["sure"], .9)
+
+    def test_a_loud_voice_in_a_quiet_room_keeps_its_shape(self):
+        seen, self.e.mode, self.e.gain, self.e.floor = [], "awake", 15.0, 2e-4
+        self.e.hearing.sentence = lambda x: (seen.append(x), ("open Chrome", .9))[1]
+        for n in range(90):
+            wave_ = np.sin(np.arange(512) * .2) * (14000 if n < 40 else 2)
+            self.e.take(wave_.astype("<i2"))
+        self.assertLess((np.abs(seen[0]) > .99 * np.abs(seen[0]).max()).mean(), .15)  # a cut wave stays at its top
+
+    def test_words_said_right_after_he_spoke(self):
+        self.e.mode = "awake"
+        self.e.speaking(True, "Here it is.")
+        self.hear("here", 1, .3)
+        self.e.speaking(False)
+        self.hear("open Chrome", .3, 0)  # the last sound of his own is still in the room
+        self.e.quiet_until = 0
+        self.assertEqual(self.hear("open Chrome", 1)[-1][1]["text"], "open Chrome")
+        self.assertGreater(self.got[-1][1]["seconds"], 1.5)
 
     def test_not_himself_but_stop(self):
         self.e.mode = "awake"

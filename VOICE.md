@@ -19,6 +19,11 @@ Everything about sound is in `igris/voice/`.
 - While he rests, only "Arise" counts. Two small programs listen for it, and a word that is only close to it needs both.
 - For three minutes after the last words he needs no name. After that, and always while the laptop plays sound, say "Igris" first.
 - "Stop" ends what he is saying. After ten minutes of silence he rests.
+- Small ears (NVIDIA Parakeet 110m) write the words while you speak. When the sentence is over, his better ears (NVIDIA Parakeet 0.6b v2, CC-BY-4.0) read it once more. They are a download of 482 MB, once, and want about 1 GB of memory, so a laptop with less than 8 GB stays with the small ones.
+- The better ears know names from `words.py` (`APPS`, `listen_for`): apps, places and what is in his memory. Add a name there when he keeps getting it wrong.
+- He waits half a second after the last word, and a second and a half when the sentence has no end yet ("remind me to").
+- He also knows how sure he is. Not quite sure: he asks "Did you say ...?" and does nothing before your yes. Not at all: he asks you to say it again. The limits are `SURE` and `LOST` in `__init__.py`.
+- Measured with 116 orders from 12 made-up voices with Indian accents, near and far from the microphone: fully right 48 with the small ears alone, 69 with the better ones; wrong words 24% and 16%.
 
 ## His voices
 

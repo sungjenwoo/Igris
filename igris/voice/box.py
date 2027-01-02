@@ -1,7 +1,7 @@
 """The voice box: his ears and his mouth in a process of their own, so that his bar stays smooth and a fall here never stops Igris.
 
 It is started by igris/voice/__init__.py. Orders come in and news goes out as lines of JSON.
-in:  say {text}, hush, mode {ears: off|rest|awake, talk}, keys, try {voice}, forget, quit
+in:  say {text}, hush, mode {ears: off|rest|awake, talk}, names {names}, better, keys, try {voice}, forget, quit
 out: ready, woke, hearing, heard, speech, stop, speaking, mic, voices, fell, tried
 """
 import json
@@ -30,6 +30,7 @@ class Box:
             self.ears = ears.Ears(hearing or ears.Hearing(fetch.folder()), self._heard, mic, meter)
             self.ears.mode = "off"
             ears.start(self.ears)
+            self._better()
         except Exception as e:
             log.exception("ears")
             self.trouble = f"my ears did not start ({type(e).__name__})"
@@ -37,6 +38,11 @@ class Box:
         threading.Thread(target=self.mouth.tidy, daemon=True).start()
         self.tell("ready", self.trouble)
         self.voices()
+
+    def _better(self):
+        """His better ears need some seconds to start. The small ones hear meanwhile."""
+        if self.ears and hasattr(self.ears.hearing, "better"):
+            threading.Thread(target=self.ears.hearing.better, daemon=True).start()
 
     def voices(self):
         self.tell("voices", {"voices": self.mouth.status(), "last": self.mouth.last, "speaker": self.speaker.why})
@@ -129,6 +135,11 @@ class Box:
                 self.ears.mode = a["ears"]
                 if a["ears"] == "awake":
                     threading.Thread(target=self.mouth.warm, daemon=True).start()
+        elif do == "better":
+            self._better()
+        elif do == "names":
+            if self.ears:
+                self.ears.hearing.names = "/".join(str(n).replace("/", " ") for n in a["names"])
         elif do == "keys":
             for v in self.mouth.voices:
                 v.wake()

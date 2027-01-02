@@ -397,7 +397,8 @@ class Igris:
         elif action == "set_up_voice":
             if not self.speech or not self.speech.missing():
                 return self.speech.set_up() if self.speech else "My voice part did not start. The reason is in igris.log."
-            ask = (f"My voice is ready to come onto your laptop, {self.me}. Shall I fetch it? It is a download of {self.speech.missing()} MB, once. Then you can say Arise, and I hear you and speak. "
+            ask = (f"I can get better ears, {self.me}, so that I understand you much better. Shall I fetch them? It is a download of {self.speech.missing()} MB, once. "
+                   "They work only on this laptop, and no sound leaves it.") if fetch.ready() else (f"My voice is ready to come onto your laptop, {self.me}. Shall I fetch it? It is a download of {self.speech.missing()} MB, once. Then you can say Arise, and I hear you and speak. "
                    "I listen only on this laptop, and no sound leaves it.")
         elif action in ("keep_tool", "forget_tool"):
             t = self.mem.tool(int(args["id"]))

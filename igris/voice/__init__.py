@@ -15,6 +15,8 @@ from . import fetch, words
 
 log = logging.getLogger("igris")
 FREE = 180       # seconds after the last words in which he needs no name
+SURE, LOST = .72, .45  # below the first he asks whether he heard right, below the second he asks for the words again
+DOUBT = 25       # seconds that "Did you say ...?" waits for its answer
 DOZE = 600       # seconds without a word after which he goes to rest by himself
 HIDE = 0x08000000 if sys.platform == "win32" else 0
 
@@ -26,6 +28,7 @@ class Voice:
         self.mic, self.voices, self.speaker, self.trouble, self.last = "", [], "", "", ""
         self.share, self.halt, self.up, self.talking, self.sound = None, threading.Event(), False, False, 0.0
         self.heard_at, self.asked, self.sent, self.offered, self.falls, self.tried = time.time(), 0, None, False, [], queue.Queue()
+        self.doubt, self.names = ("", 0.0), None  # what he was not sure about, and the names his ears know
 
     # ---- what the Monarch chose
     def wish(self, name):
@@ -68,6 +71,9 @@ class Voice:
         if self.up and (ears, self.wish("talk")) != self.sent:
             self.sent = ears, self.wish("talk")
             self.order("mode", ears=ears, talk=self.wish("talk"))
+        if self.up and ears == "awake" and (names := words.listen_for(f["text"] for f in self.me.mem.facts())) != self.names:
+            self.names = names
+            self.order("names", names=names)
         listens = self.up and ears != "off" and self.mic == "ok"
         ear = "Listening" if self.free() else "Say Igris first"
         if (listens, ear) != (self.me.voice, self.me.ear):
@@ -111,7 +117,7 @@ class Voice:
 
     # ---- news from the voice box
     def on_ready(self, trouble):
-        self.up, self.trouble, self.sent = True, trouble or "", None
+        self.up, self.trouble, self.sent, self.names = True, trouble or "", None, None
         self.mode()
 
     def on_voices(self, data):
@@ -161,7 +167,10 @@ class Voice:
             self.me.hearing(data["text"])
 
     def on_heard(self, data):
-        named, text = words.heard(data["text"], data.get("named", False))
+        sure = data.get("sure")
+        named, text = words.heard(data["text"], data.get("named", False) and sure is None)
+        named = named or data.get("named", False)
+        fresh, (doubt, asked), self.doubt = time.time() - self.heard_at < 40, self.doubt, ("", 0.0)
         if not self.for_him(data, named):
             log.info("heard something that was not for him (%.1f s)", data.get("seconds", 0))
             self.me.send("hearing", "")
@@ -172,13 +181,24 @@ class Voice:
         self.heard_at = time.time()
         if pending and (said := words.yes_or_no(text)):
             return self.hear(said)
+        if doubt and time.time() - asked < DOUBT and (said := words.right_or_wrong(text)):
+            return self.hear(doubt) if said == "yes" else self.me.tell(f"Then please say it again, {self.me.me}.")
         if not text or pending and what == "yes":
             return self.me.tell(f"Please say yes or no, {self.me.me}." if pending else f"I am listening, {self.me.me}.")
         if what == "no" and not pending and not self.me.task:  # "stop", and there is nothing to stop
             return self.me.send("hearing", "")
         if words.STOP.fullmatch(text.strip(" .")) and self.me.task:
             text = "stop"
-        self.hear(self.mend(text))
+        text = self.mend(text)
+        if sure is not None and sure < SURE and not (sure >= LOST and (what or simple.know(text, self.me.mem, self.me.me))):
+            log.info("not sure what I heard (%.2f)", sure)
+            if not fresh and not named:  # people who talk in the room
+                return self.me.send("hearing", "")
+            if sure < LOST:
+                return self.me.tell(f"I did not hear that well, {self.me.me}. Please say it again.")
+            self.doubt = text, time.time()
+            return self.me.tell(f"Did you say: {text.rstrip('.?!')}?")
+        self.hear(text)
 
     def hear(self, text):
         threading.Thread(target=self.me.hear, args=(text,), daemon=True).start()
@@ -221,14 +241,15 @@ class Voice:
                 if not kind:
                     self._quiet()
             except Exception:
-                log.exception("voice")
+                if not self.me.stopping.is_set():
+                    log.exception("voice")
 
     def _quiet(self):
         """In a quiet second: offer to fetch the voice, or rest after a long silence."""
         me = self.me
         if not me.awake or me.pending or me.working or self.talking:
             return
-        if not fetch.ready() and not fetch.possible() and not self.offered and self.wish("offer") and time.time() - self.heard_at > 4:
+        if fetch.missing() and not fetch.possible() and not self.offered and self.wish("offer") and time.time() - self.heard_at > 4:
             if me.busy.acquire(blocking=False):
                 try:
                     self.offered = True
@@ -260,7 +281,7 @@ class Voice:
         return "I fetch my voice now. It takes a few minutes, and you can go on meanwhile."
 
     def _fetch(self, work):
-        shown = [0]
+        shown, had = [0], fetch.ready()
 
         def progress(share):
             self.share = share
@@ -281,6 +302,9 @@ class Voice:
             self.me.end(work)
         if said:
             return self.me.tell(said)
+        if had:
+            self.order("better")
+            return self.me.tell(f"My better ears are in place, {self.me.me}. Speak to me the way you like.")
         end = time.time() + 40
         while not (self.up and self.mic) and time.time() < end and not self.me.stopping.is_set():
             time.sleep(.2)
