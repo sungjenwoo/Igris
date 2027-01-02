@@ -73,6 +73,7 @@ def is_name(word):
 
 def _name_first(text):
     """(was he called by name, the words after it)"""
+    text = re.sub(r"^\s*(?:(?:tell )?i|(?:he|it|mine)(?= agrees(?:[.,!?]|$))) (?=agrees\b)", "", text, flags=re.I)  # 'I agrees, rest.'
     m = re.match(r"\s*(?:(?:hey|hi|hello|ok|okay|oh|and|so|dear)\b[\s,.]*)?([A-Za-z]+)(?:[\s,.!?:]+|$)(.*)", text, re.S | re.I)
     if m and is_name(m[1]):
         return True, m[2].strip()
@@ -149,6 +150,9 @@ def heard(text, before=False):
     if simple.plain(rest).strip(" .") in NOISE and not (named and not rest):
         return named, ""
     return named, times(rest)
+
+
+DOUBTFUL = .5  # only the small ears heard it: he asks before he does it
 
 
 def sure(chances):
