@@ -46,7 +46,9 @@ def main():
             ran += int(m[1]) if m else 0
             good = p.returncode == 0 and m
             print(f"{'ok ' if good else 'BAD'} {name}: {m[0] if m else 'did not end'} in {time.time() - since:.0f} s", flush=True)
-            if not good:
+            if good:
+                print("".join(f"    {line}\n" for line in text.splitlines() if "did not wake up" in line), end="")
+            else:
                 bad.append(name)
                 print(text[-6000:], flush=True)
         time.sleep(.1)

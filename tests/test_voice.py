@@ -254,6 +254,7 @@ class Talk(Base):
         with mock.patch.object(fetch, "get", get):
             self.me.hear("yes")
             self.until(lambda: "in place" in self.last())
+            self.until(lambda: not any("_fetch" in x.name for x in threading.enumerate()))
         self.assertEqual(seen, ["Fetching my voice, 50 percent"])
         self.assertIn("say Arise", self.last())
         self.assertIsNone(self.me.task)
@@ -275,9 +276,10 @@ class Talk(Base):
         self.v.command = [sys.executable, "-c", "import json,sys;print(json.dumps({'kind':'ready','data':''}));print(json.dumps({'kind':'mic','data':'ok'}));sys.stdout.flush();sys.stdin.readline();sys.exit(3)"]
         self.v.up, self.v.sent = False, None
         threading.Thread(target=self.v.run_box, daemon=True).start()
-        with self.assertLogs("igris", "WARNING"):
-            self.until(lambda: self.v.falls)
-        self.until(lambda: not self.me.voice)
+        with self.assertLogs("igris", "WARNING") as logs:
+            self.until(lambda: logs.output, 30)
+        self.until(lambda: not self.me.voice and "start it again" in (self.v.trouble or ""))
+        self.assertFalse(self.me.voice)
         self.assertIn("start it again", self.v.trouble)
 
 
