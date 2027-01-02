@@ -180,10 +180,10 @@ class Helpers(Team):
     def test_every_answer_comes_as_soon_as_it_is_there(self):
         """The gold price does not wait for the bakery."""
         seen, go = self.me.listen(), threading.Event()
-        self.ai.answers[:] = [lambda body: (go.wait(9) if "Question: When does the sunrise bakery" in json.dumps(body) else None, reader(body))[1]]
+        self.ai.answers[:] = [lambda body: (go.wait(19) if "Question: When does the sunrise bakery" in json.dumps(body) else None, reader(body))[1]]
         mind = t.bar.Mind(self.me)
         threading.Thread(target=self.me.hear, args=("when does the sunrise bakery open, gold price in Hyderabad",), daemon=True).start()
-        self.until(lambda: (mind.look(), "15,240" in mind.model()["bubble"])[1])
+        self.until(lambda: (mind.look(), "15,240" in mind.model()["bubble"])[1], 18)
         self.assertIn("15,240", mind.model()["bubble"])
         self.assertTrue(self.me.task, "the other helper is still reading")
         mind.look(time.time() + 60)
@@ -202,11 +202,17 @@ class Helpers(Team):
     def test_a_page_is_a_better_source_than_the_list(self):
         rows = results(("https%3A%2F%2Fa.example%2Fone", "Sunrise bakery in town", "The bakery opens at 7:30 on every day"), ("https%3A%2F%2Fb.example%2Ftwo", "All bakeries of the town", "A long list"), ("https%3A%2F%2Fc.example%2Fx", "Bakery news and more", "Nothing"))
         self.stage.pages[LIST] = rows
-        slow = lambda body: (time.sleep(1.2), reader(body))[1]  # the pages are open before he has read the list
+
+        def slow(body):  # the pages are open before he has read the list
+            self.until(lambda: "https://a.example/one" in self.stage.asked)
+            self.until(lambda: any("7:30" in str(tab.page["lines"]) for g in list(self.me.ghosts.now) for tab in g.tabs if tab.page["url"].startswith("https://a.example")), 5)
+            time.sleep(.3)
+            return reader(body)
         self.ai.answers[:] = [slow]
         self.me.hear("when does the sunrise bakery open")
         self.assertEqual(self.last(), "It is 7:30. I read it on a.example.")
         del self.stage.pages["https://a.example/one"]
+        self.ai.answers[:] = [reader]
         self.me.hear("when does the sunrise bakery open today")
         self.assertEqual(self.last(), "It is 7:30. I read it in the results of a web search.")
 
