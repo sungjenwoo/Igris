@@ -65,7 +65,7 @@ for _ in range(100):
     time.sleep(.2)
 time.sleep(1.5)
 began = time.time()
-while time.time() - began < 60 and not any(x.get("name") == "Words" for x in hands.Hands.NAMES.things(spot, most=20)[0]):  # the part of Windows that knows the names of fields wakes up slowly on a new computer
+while time.time() - began < 60 and not any(x.get("name") == "Words" for x in hands.NAMES.things(spot, most=20)[0]):  # the part of Windows that knows the names of fields wakes up slowly on a new computer
     time.sleep(.2)
 print(f"   the names in the window were there after {time.time() - began:.1f} s", flush=True)
 r = ctypes.wintypes.RECT()
