@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   push:
     paths: ["igris/voice/**", "tests/voice.py", "tests/test_voice.py", ".github/workflows/voice.yml"]
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -32,6 +35,9 @@ jobs:
         run: |
           foreach ($k in "HKLM:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged") {
             New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name Value -Value Allow }
+      - name: Let him hear "stop" over his own voice
+        run: python tests/voice.py echo
+        timeout-minutes: 3
       - name: Start him the way a person does, in the newest Python of this computer
         if: matrix.python == '3.10'
         shell: cmd

@@ -1,5 +1,5 @@
 """Tries the real voice on a real Windows computer: fetches it, listens to Windows' own voices, and, when there is a sound cable, talks to the running Igris.
-usage: python tests/voice.py parts | talk [folder for the sound he made]"""
+usage: python tests/voice.py parts | echo | talk [folder for the sound he made]"""
 import json
 import logging
 import os
@@ -17,7 +17,7 @@ from igris import paths  # noqa: E402
 from igris.voice import fetch  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-SAY = ["Arise!", "Arise, Igris.", "Igris, what time is it?", "Show me your orders.", "Remind me at ten thirty to lock the main gate.", "Stop!", "Clear our talk.", "No.", "Rest."]
+SAY = ["Arise!", "Arise, Igris.", "Igris, what time is it?", "Show me your orders.", "Remind me at ten thirty to lock the main gate.", "Stop!", "Clear our talk.", "No.", "Rest.", "Igris, clear our talk.", "Igris, no.", "Igris, rest."]
 
 
 def human(folder):
@@ -89,13 +89,71 @@ def parts():
         print(f"ok: {sound[0][1]} made {len(y) / mouth.RATE:.1f} s in {time.time() - began:.1f} s:", h.words(effect.rate_to(y.mean(axis=1) / 32768, mouth.RATE, 16000).astype(np.float32)))
 
 
+def play(x):
+    """A person speaks: the sound goes into the cable, like his own voice."""
+    import numpy as np
+
+    from igris.voice import effect, sound
+    y = effect.rate_to(x / 32768, 16000, sound.RATE)
+    y = np.repeat((y * 26000).astype("<i2")[:, None], 2, axis=1)
+    out = sound.Out()
+    for i in range(0, len(y), sound.BLOCK):
+        out.write(np.concatenate([y[i:i + sound.BLOCK], np.zeros((max(0, sound.BLOCK - len(y) + i), 2), "<i2")]).tobytes())
+    time.sleep(.3)
+    out.close()
+
+
+def echo():
+    """He speaks into the cable and hears himself as loud as the person. How well does he take his own voice out, and does he hear 'stop'?"""
+    in_the_right_python()
+    sys.path.insert(0, str(fetch.packages()))
+    import numpy as np
+
+    from igris.voice import ears, effect, mouth, sound
+    h, m, news, rows = ears.Hearing(fetch.folder()), mouth.Mouth(fetch.folder() / fetch.LAST), [], []
+    parts_ = [effect.wear(x, mouth.RATE, v.speed) for x, v in m.speak(["My Monarch, you called, and I have risen.", "The house is quiet, every door is closed, and nobody walks in your yard tonight.", "I keep my watch until the morning comes."])]
+    e = ears.Ears(h, lambda k, d: (news.append((time.time(), k, d)), print(f"   {time.time() - began:.2f} s: {k} {d}"))[0])
+    e.mode, began, real = "awake", time.time(), e.echo.take
+
+    def watched(mic, own):
+        left = real(mic, own)
+        rows.append((time.time(), mic.copy(), own.copy(), left.copy()))
+        return left
+    e.echo.take = watched
+    ears.start(e)
+    sp = sound.Speaker(sound.Out, e.speaking, e.playing)
+    time.sleep(1.5)
+    lines, good = human(paths.sub("human")), 0
+    for n in (0, 1):
+        rows.clear(); news.clear(); e.stopped = 0
+        for y in parts_:
+            sp.add(y, int(effect.LEAD * mouth.RATE), int(effect.TAIL * mouth.RATE))
+        time.sleep(5)
+        said = time.time()
+        play(lines[n, "Stop!"])
+        time.sleep(1.5)
+        hit = [t for t, k, d in news if k == "stop"]
+        sp.stop()
+        time.sleep(1.5)
+        mic, own, left = (np.concatenate([r[i] for r in rows]) for i in (1, 2, 3))
+        k = min(len(mic), 16000 * 5)
+        c = np.fft.irfft(np.fft.rfft(mic[:k], 2 * k) * np.conj(np.fft.rfft(own[:k], 2 * k)))
+        late = int(np.argmax(np.abs(c)))
+        late -= 2 * k if late > k else 0
+        loud = lambda x: [round(float(np.sqrt((x[i:i + 16000] ** 2).mean())), 4) for i in range(0, k, 16000)]
+        print(f"his sound comes back after {late / 16} ms. Microphone {loud(mic)}, his own {loud(own)}, left {loud(left)}, pieces {len(rows)}")
+        print("ok: stop was heard" if hit else "not ok: stop was not heard", [round(t - said, 2) for t in hit])
+        good += bool(hit)
+    assert good == 2
+
+
 def talk():
     """Speaks into the sound cable and looks what the running Igris does. His own voice comes back through the same cable, much louder than in a room."""
     in_the_right_python()
     sys.path.insert(0, str(fetch.packages()))
     import numpy as np
 
-    from igris.voice import effect, sound
+    from igris.voice import sound
     run = json.loads((paths.home() / "run.json").read_text())
 
     def call(path, body=None):
@@ -125,13 +183,7 @@ def talk():
     lines = human(paths.sub("human"))
 
     def say(text, n=0):
-        y = effect.rate_to(lines[n, text] / 32768, 16000, sound.RATE)
-        y = np.repeat((y * 26000).astype("<i2")[:, None], 2, axis=1)
-        out = sound.Out()
-        for i in range(0, len(y), sound.BLOCK):
-            out.write(np.concatenate([y[i:i + sound.BLOCK], np.zeros((max(0, sound.BLOCK - len(y) + i), 2), "<i2")]).tobytes())
-        time.sleep(.3)
-        out.close()
+        play(lines[n, text])
 
     def quiet():
         """Until he has finished speaking: one second without sound in the cable."""
@@ -162,13 +214,13 @@ def talk():
     print("loudness after stop:", int(np.abs(x.astype(int)).max()))
     quiet()
     n = len(call("state")["talk"])
-    say("Clear our talk.")
+    say("Igris, clear our talk.")  # the person comes out of the laptop here, so his name is needed
     until("he asks before he clears", lambda s: bool(s["pending"]))
     quiet()
-    say("No.")
+    say("Igris, no.")
     until("a spoken no counts", last("leave it as it is"))
     quiet()
-    say("Rest.")
+    say("Igris, rest.")
     until("he rests", lambda s: not s["awake"])
     quiet()
     print("talk:", *(f"\n  {r['who']}: {r['text']}" for r in call("state")["talk"]), "\nlines before:", n)
@@ -179,6 +231,6 @@ def talk():
 
 
 if __name__ == "__main__":
-    {"parts": parts, "talk": talk}[sys.argv[1]]()
+    {"parts": parts, "echo": echo, "talk": talk}[sys.argv[1]]()
     sys.stdout.flush()
     os._exit(0)
