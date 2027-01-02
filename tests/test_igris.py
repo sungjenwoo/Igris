@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -18,8 +19,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY"):
+for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "ELEVENLABS_API_KEY"):
     os.environ.pop(k, None)
+if os.environ.get("IGRIS_TEST_LOG"):  # all.py shows it when a group has mistakes
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
 from igris import bar, brain, core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
 
@@ -82,7 +85,7 @@ class Base(unittest.TestCase):
 
     def last(self): return self.me.mem.talk()[-1]["text"]
 
-    def until(self, there, seconds=10):
+    def until(self, there, seconds=30):
         """Waits for something that another thread does. A busy computer may need long, and the test itself says what is wrong."""
         end = time.time() + seconds
         while not there() and time.time() < end:

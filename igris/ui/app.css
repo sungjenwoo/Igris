@@ -59,13 +59,13 @@ button{cursor:pointer}button:hover{border-color:var(--mut)}button:disabled{opaci
 button:focus-visible,section input:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}.row input{flex:1 1 200px}
 #healthsay,#setsay{color:var(--ink)}#healthsay:empty,#setsay:empty{display:none}
-section ul,section ol{list-style:none;margin:0;padding:0}section ul+h2{margin-top:38px}
+section ul,section ol{list-style:none;margin:0;padding:0}section ul+h2,section .tick+h2{margin-top:38px}
 section li{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}
 section li span{overflow-wrap:anywhere}li small{display:block;color:var(--mut);font-size:14px}li button{flex:none}
 li.ok::before,li.bad::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;background:var(--ok)}li.bad::before{background:var(--red)}
 #healthlist li{justify-content:flex-start}#version{margin-top:16px}
 .brain{padding:16px 0;border-top:1px solid var(--line)}.brain b{font-size:18px}.brain p{margin:2px 0 10px;color:var(--mut)}
 a{color:#a9cbf5}
-.tick{display:flex;gap:12px;align-items:center;min-height:44px;margin-bottom:10px}.tick input{width:22px;height:22px;min-height:0;accent-color:var(--red)}
+.tick{display:flex;gap:12px;align-items:center;min-height:44px;margin-bottom:10px}.tick input{flex:none;width:22px;height:22px;min-height:0;accent-color:var(--red)}
 @media(max-width:600px){section{padding:18px 16px}nav{padding:8px 8px 0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

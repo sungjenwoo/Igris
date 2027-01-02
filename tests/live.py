@@ -34,7 +34,7 @@ last("I will remember that")
 print(call("add_order", {"text": "Lock the main gate", "time": "22:00", "repeat": "daily"})["text"])
 for c in (call("check_self", {}), call("state"))[1]["health"]:
     print("ok " if c["ok"] else "-- ", c["name"], "|", c["text"])
-    assert c["ok"] or c["id"] in ("brain", "backup", "net"), c
+    assert c["ok"] or c["id"] in ("brain", "backup", "net", "voice"), c
 if sys.platform == "win32":
     call("settings", {"autostart": True})
     assert call("state")["autostart"] is True

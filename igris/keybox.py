@@ -1,4 +1,4 @@
-"""Keeps the brain keys. On Windows they are locked with your Windows account (DPAPI)."""
+"""Keeps the keys of his brain and his voice. On Windows they are locked with your Windows account (DPAPI)."""
 import base64
 import os
 import sys
@@ -6,7 +6,7 @@ import sys
 from . import paths
 
 _open = {}  # locked key -> the key, so that Windows is not asked again for every question
-ENV = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "nvidia": "NVIDIA_API_KEY"}
+ENV = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "nvidia": "NVIDIA_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY"}
 
 
 def _dpapi(data: bytes, lock: bool) -> bytes:

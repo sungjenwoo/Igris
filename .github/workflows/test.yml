@@ -15,8 +15,16 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: All tests, several groups at the same time
-        run: python tests/all.py
-        timeout-minutes: 8
+        run: python tests/all.py 2
+        env:  # the system disk of this computer sometimes stands still for seconds, and his memory writes to the disk after every sentence
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        timeout-minutes: 12
+      - name: No offer to fetch his voice while the other parts are tried (voice.yml tries the voice)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Igris" | Out-Null
+          [IO.File]::WriteAllText("$env:LOCALAPPDATA\Igris\settings.json", '{"voice": {"offer": false}}')
       - name: Start him the way a person does
         shell: cmd
         run: call Igris.bat --no-window

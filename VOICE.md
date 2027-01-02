@@ -1,33 +1,36 @@
-# Where the voice part plugs in
+# His voice and ears
 
-Put the voice in one new file, `igris/voice.py`, with one function, `start(igris)`. Igris loads it by himself when he starts. If it fails, he still works without it.
+Everything about sound is in `igris/voice/`.
 
-```python
-import threading
+| File | What it does |
+| --- | --- |
+| `__init__.py` | Igris's side. Decides which words were meant for him, and what is said aloud. |
+| `box.py` | A process of its own that does the work with sound. When it falls, Igris goes on and starts it again. |
+| `ears.py` | Turns sound into words, and takes his own voice out of the microphone. |
+| `mouth.py` | His three voices and the stock of lines he has said before. |
+| `effect.py` | The sound of the shadow on top of each voice: deeper chest, ghost whisper, echo. |
+| `sound.py` | Microphone, speaker and loudness of Windows. |
+| `words.py` | "Arise", his name, yes and no, times and place names, and how numbers are said aloud. |
+| `fetch.py` | Brings the parts onto the laptop, each one checked by its fingerprint. |
 
-def start(igris):
-    threading.Thread(target=ears, args=(igris,), daemon=True).start()
-    threading.Thread(target=mouth, args=(igris,), daemon=True).start()
+## How he hears
 
-def ears(igris):
-    while not igris.stopping.is_set():
-        text = ...            # listen, and turn speech into words
-        igris.hear(text)      # "Arise" wakes him, and the rest works as when you type
+- All hearing happens on the laptop, without internet. Nothing that the microphone hears is saved or sent as sound. The words of an order go to his brain, as when you type.
+- While he rests, only "Arise" counts. Two small programs listen for it, and a word that is only close to it needs both.
+- For three minutes after the last words he needs no name. After that, and always while the laptop plays sound, say "Igris" first.
+- "Stop" ends what he is saying. After ten minutes of silence he rests.
 
-def mouth(igris):
-    q = igris.listen()
-    while not igris.stopping.is_set():
-        kind, data = q.get()
-        if kind == "talk" and data["who"] in ("igris", "reminder"):
-            ...               # say data["text"] aloud
-```
+## His voices
 
-- When your file loads without an error, the bar and the visor say "Say Arise" in place of "Type Arise", and the bar says "Listening".
-- `igris.hear("Arise")` brings his bar onto the desktop with his greeting. It does not take the keyboard away from what you are doing.
-- You can test without a microphone: type in his bar and press Enter. It goes through the same `igris.hear(text)`.
-- Everything can be reached by voice: "show me your orders", "open settings", "close it", "yes", "no", "rest", "check yourself", "update yourself".
-- When you ask several things at once, the answers that are ready early also come as `kind == "part"` with the words in `data`. The last `"talk"` then has `data["new"]`, which is only what was not shown yet. To speak as early as possible, say every part, and at the end say `data.get("new", data["text"])`. This is optional.
-- While you still listen, call `igris.hearing("open chr")` with the words so far. They appear live in his bar on the desktop. This is optional.
-- `igris.awake` is True after Arise and False while he rests.
-- Do not listen while he is speaking, or he will hear himself.
-- Files you add stay in place when Igris updates himself.
+He takes the first one that is ready:
+
+1. The voice "Igris" from ElevenLabs, with the key of the account that made it.
+2. Google's voice Algenib, with the Gemini key of his brain.
+3. A voice on the laptop that needs no internet.
+
+## For building more
+
+- An animated character can use `igris.speech.talking` (True while he speaks), `igris.awake`, `igris.ear` (what the bar says while he listens) and the events of `igris.listen()`: `"hearing"` has the words so far, `"talk"` what was said, `"state"` that something changed.
+- Without `igris/voice/` he works as before, by typing.
+- He uses the microphone and the speaker that Windows has as its own choice, so earbuds work as soon as Windows uses them.
+- `python -m unittest tests.test_voice` tests the rules. The parts that need sound want numpy and are left out without it. `python tests/voice.py parts` tries the real voice on a Windows computer, and [`voice.yml`](.github/workflows/voice.yml) also talks with the running Igris through a sound cable.

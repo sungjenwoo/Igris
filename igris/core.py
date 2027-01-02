@@ -10,6 +10,7 @@ from . import VERSION, facts, hands, paths, places, repair, rules, simple
 from .brain import Brain, NoBrain, tidy
 from .memory import Memory
 from .speed import Speed
+from .voice import fetch
 from .team import ahead, ghosts, owl, screen, splitter, toolsmith, traitor, watch
 
 log = logging.getLogger("igris")
@@ -31,7 +32,9 @@ class Igris:
         self.early, self.asked_at = [], 0.0  # answers that were shown before the others were there
         self.found, self.given = [], {}  # what the helpers brought back for this message, and which prepared answers were used
         self.awake = False
-        self.voice = False             # True when the voice part runs
+        self.voice = False             # True while he listens
+        self.ear = "Listening"         # what the bar says then
+        self.speech = None             # his voice and ears, see igris/voice
         self.mood = "resting"          # resting, calm, thinking
         self.pending = None            # {id, action, args, ask, until}
         self.health = []
@@ -68,7 +71,8 @@ class Igris:
     def settings(self):
         s = paths.read_json(paths.home() / "settings.json", {})
         s = s if isinstance(s, dict) else {}
-        return {"me": str(s.get("me") or "Monarch"), "models": s.get("models") if isinstance(s.get("models"), dict) else {}, "owl": s.get("owl") is not False}
+        return {"me": str(s.get("me") or "Monarch"), "models": s.get("models") if isinstance(s.get("models"), dict) else {}, "owl": s.get("owl") is not False,
+                "voice": s.get("voice") if isinstance(s.get("voice"), dict) else {}}
 
     def set(self, **change):
         paths.write_json(paths.home() / "settings.json", {**self.settings(), **change})
@@ -151,7 +155,8 @@ class Igris:
                 "facts": self.mem.facts(), "orders": self.mem.orders(), "rules": rules.RULES, "brains": self.brain.status(),
                 "last_brain": self.brain.last, "health": self.health, "pending": {"id": p["id"], "ask": p["ask"]} if p else None,
                 "tools": [{"id": t["id"], "name": t["name"], "say": toolsmith.fill(t["recipe"]["say"][0], t["recipe"]["slots"]), "uses": t["uses"], "seconds": t["seconds"], "before": t["before"]} for t in self.mem.tools()],
-                "owl": self.settings()["owl"], "speed": self.speed.table(), "sees": self.sees()}
+                "owl": self.settings()["owl"], "speed": self.speed.table(), "sees": self.sees(),
+                "speech": self.speech.state() if self.speech else None}
 
     def sees(self):
         """What can be looked at in the workspace now: the pages of the hidden helpers, or the picture the screen agent got."""
@@ -199,9 +204,18 @@ class Igris:
             self._mood("resting")
             return self.tell(f"I will rest, {self.me}. Your reminders still work. Say Arise when you need me.")
 
+    def doze(self):
+        """Rest without a word, after a long silence."""
+        if self.busy.acquire(blocking=False):
+            try:
+                self.awake, self.pending = False, None
+                self._mood("resting")
+            finally:
+                self.busy.release()
+
     # ---- hearing
     def hear(self, text: str):
-        """Everything the Monarch says comes in here, typed today and spoken later."""
+        """Everything the Monarch says comes in here, typed or spoken."""
         text = rules.hide_secrets(" ".join(text.split())[:4000])
         if not text:
             return
@@ -380,6 +394,11 @@ class Igris:
                 return "I am still busy with the last task. Say stop if I should leave it."
             ask = ("Shall I watch your hands to learn this? I see the names of the buttons you press and the text you leave in fields. I leave out password fields and bank windows. "
                    "The steps then go to my brain once, to make a tool out of them. Say done when you are finished.")
+        elif action == "set_up_voice":
+            if not self.speech or not self.speech.missing():
+                return self.speech.set_up() if self.speech else "My voice part did not start. The reason is in igris.log."
+            ask = (f"My voice is ready to come onto your laptop, {self.me}. Shall I fetch it? It is a download of {self.speech.missing()} MB, once. Then you can say Arise, and I hear you and speak. "
+                   "I listen only on this laptop, and no sound leaves it.")
         elif action in ("keep_tool", "forget_tool"):
             t = self.mem.tool(int(args["id"]))
             if not t:
@@ -410,6 +429,9 @@ class Igris:
                 self.send("state")
                 if p["action"] == "keep_tool":
                     self.mem.change_tool(int(p["args"]["id"]), kept=2)
+                if p["action"] == "set_up_voice":
+                    self.speech.choose(offer=False)
+                    return self.tell("Then I leave it as it is. Say \"set up your voice\" when you want it.")
                 return self.tell("Then I leave it as it is.")
             self.words = p.get("words", self.words)  # what he wanted, not his yes
             row = {"forget": self.mem.fact, "cancel_order": self.mem.order, "keep_tool": self.mem.tool, "forget_tool": self.mem.tool}.get(p["action"])
@@ -551,6 +573,23 @@ class Igris:
         self.set(owl=a.get("on") is not False)
         return "I will prepare things while the laptop is idle and on the charger." if self.settings()["owl"] else "I will not work while the laptop is idle any more."
 
+    def _do_set_up_voice(self, a):
+        return self.speech.set_up()
+
+    def _do_voice_talk(self, a):
+        on = a.get("on") is not False
+        if not self.speech:
+            return "My voice part did not start. The reason is in igris.log."
+        self.speech.choose(talk=on)
+        return ("I speak again." if fetch.ready() else "My voice is not here yet. Say \"set up your voice\".") if on else "I am quiet now, and I still write. Say \"speak again\" when you want to hear me."
+
+    def _do_voice_listen(self, a):
+        on = a.get("on") is not False
+        if not self.speech:
+            return "My voice part did not start. The reason is in igris.log."
+        self.speech.choose(listen=on)
+        return ("I listen again." if fetch.ready() else "My ears are not here yet. Say \"set up your voice\".") if on else "I do not listen any more, and the microphone is off. Type \"listen again\" or right-click me when you want it back."
+
     def _do_speed(self, a):
         return self.speed.words(self.brain.speed())
 
@@ -584,8 +623,15 @@ class Igris:
     def _do_cancel_order(self, a):
         return "The order is gone." if self.mem.cancel_order(int(a["id"])) else "I have no order with that number."
 
+    def _look(self):
+        out = repair.check(self.mem, self.brain)
+        if self.speech:
+            good, text = self.speech.health()
+            out.append({"id": "voice", "name": "My voice and ears", "ok": good, "text": text, "fix": ""})
+        return out
+
     def _do_check_self(self, a):
-        self.health = repair.check(self.mem, self.brain)
+        self.health = self._look()
         bad = [c for c in self.health if not c["ok"]]
         if not bad:
             return "I checked everything in me. All is well."
@@ -594,7 +640,7 @@ class Igris:
 
     def _do_repair_self(self, a):
         said, restart, ask = repair.repair(self.mem, self.brain)
-        self.health = repair.check(self.mem, self.brain)
+        self.health = self._look()
         if ask:
             said.append(self._need_yes("restore_backup", {}))
         if restart:

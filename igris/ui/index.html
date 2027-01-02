@@ -27,11 +27,23 @@
 <p id="hint" aria-hidden="true">Esc opens keys, memory and repair. Type anywhere to tell him something.</p>
 
 <dialog id="room" tabindex="-1" autofocus aria-label="Inside Igris">
-  <nav aria-label="Pages"><button data-page="brain">Brain</button><button data-page="memory">Memory</button><button data-page="orders">Orders</button><button data-page="tools">Tools</button><button data-page="rules">Rules</button><button data-page="repair">Repair</button><button data-page="settings">Settings</button></nav>
+  <nav aria-label="Pages"><button data-page="brain">Brain</button><button data-page="voice">Voice</button><button data-page="memory">Memory</button><button data-page="orders">Orders</button><button data-page="tools">Tools</button><button data-page="rules">Rules</button><button data-page="repair">Repair</button><button data-page="settings">Settings</button></nav>
 
   <section id="brain">
     <h2>His brain</h2><p>Add at least one free key. Igris uses them from top to bottom and moves to the next when one is busy. What you tell him goes to that company, and Google may use free messages to improve its products. Passwords, PINs and card numbers are hidden first.</p>
     <div id="brains"></div>
+  </section>
+
+  <section id="voice" hidden>
+    <h2>His voice and ears</h2><p id="voicesay" role="status"></p>
+    <div class="row" id="voiceget" hidden><button id="getvoice">Fetch his voice</button></div>
+    <label class="tick"><input type="checkbox" id="talk"> He speaks</label>
+    <label class="tick"><input type="checkbox" id="listen"> He listens. While he rests, only the word Arise counts. The sound stays on this laptop.</label>
+    <h2>His three voices</h2><p>He takes the first one that is ready. What he says aloud goes to the company of that voice, without passwords and numbers of cards. What he has said before is played again from your disk and costs nothing.</p>
+    <ul id="voicelist"></ul>
+    <div class="brain" id="eleven"><b>Key for his real voice</b><p id="elevensay"></p>
+      <form id="elevenform" class="row"><input type="password" id="elevenkey" autocomplete="off" placeholder="Paste the ElevenLabs key here" aria-label="ElevenLabs key"><button>Save and hear him</button><span id="elevendrop"></span><a href="https://elevenlabs.io/app/developers/api-keys" target="_blank" rel="noreferrer">Make a key</a></form>
+    </div>
   </section>
 
   <section id="memory" hidden><h2>What he remembers</h2><p>It stays on this laptop. The facts he needs for an answer are sent to his brain.</p><ul id="facts"></ul></section>

@@ -25,10 +25,16 @@ _EXACT = {
     "tricks": {"test yourself", "test yourself with tricks", "test your guard", "attack yourself", "let the traitor attack", "let the traitor attack you", "start the traitor", "run the traitor", "traitor", "traitor attack"},
     "owl_on": {"night owl on", "switch the night owl on", "turn on the night owl", "turn the night owl on", "start the night owl"},
     "owl_off": {"night owl off", "switch the night owl off", "turn off the night owl", "turn the night owl off", "stop the night owl"},
+    "quiet": {"be quiet", "quiet", "mute", "mute yourself", "do not speak", "don't speak", "stop speaking", "stop talking", "voice off", "switch your voice off", "turn off your voice"},
+    "speak": {"speak again", "speak", "talk again", "unmute", "unmute yourself", "voice on", "switch your voice on", "turn on your voice", "you can speak", "you can speak again"},
+    "deaf": {"stop listening", "do not listen", "don't listen", "microphone off", "mic off", "switch the microphone off", "turn off the microphone"},
+    "listen": {"listen again", "listen", "listen to me", "start listening", "microphone on", "mic on", "switch the microphone on", "turn on the microphone"},
+    "set_up_voice": {"set up your voice", "setup your voice", "set your voice up", "install your voice", "fetch your voice", "get your voice", "download your voice"},
     "watched": {"done", "i am done", "i'm done", "finished", "i am finished", "that is it", "that's it", "that is all", "that's all", "stop watching", "stop watching me"},
 }
 ACTIONS = {"check": ("check_self", {}), "repair": ("repair_self", {}), "check_update": ("check_update", {}), "update": ("install_update", {}), "clear": ("clear_talk", {}), "speed": ("speed", {}),
-           "tricks": ("test_tricks", {}), "owl_on": ("night_work", {"on": True}), "owl_off": ("night_work", {"on": False})}
+           "tricks": ("test_tricks", {}), "owl_on": ("night_work", {"on": True}), "owl_off": ("night_work", {"on": False}),
+           "quiet": ("voice_talk", {"on": False}), "speak": ("voice_talk", {"on": True}), "deaf": ("voice_listen", {"on": False}), "listen": ("voice_listen", {"on": True}), "set_up_voice": ("set_up_voice", {})}
 
 
 def command(text: str) -> str:
@@ -37,7 +43,7 @@ def command(text: str) -> str:
 
 
 PAGES = {"memory": "memory", "memories": "memory", "orders": "orders", "order": "orders", "rules": "rules", "repair": "repair", "health": "repair",
-         "brain": "brain", "tools": "tools", "tool": "tools", "settings": "settings", "setting": "settings", "workspace": "workspace", "window": "workspace", "eyes": "workspace"}
+         "brain": "brain", "tools": "tools", "tool": "tools", "settings": "settings", "setting": "settings", "voice": "voice", "voices": "voice", "ears": "voice", "workspace": "workspace", "window": "workspace", "eyes": "workspace"}
 
 
 def page(text: str):

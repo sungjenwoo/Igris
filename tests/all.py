@@ -26,7 +26,7 @@ def main():
     sys.path[:0] = [str(HERE), str(HERE.parent)]
     found = classes(unittest.defaultTestLoader.discover(str(HERE)), {})
     left, room = sorted(found, key=lambda c: (not c.startswith("test_agents"), -found[c])), int(sys.argv[1]) if len(sys.argv) > 1 else max(2, min(4, (os.cpu_count() or 2) - 1))
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(HERE), str(HERE.parent)]), "PYTHONIOENCODING": "utf-8", "PYTHONWARNINGS": "ignore"}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(HERE), str(HERE.parent)]), "PYTHONIOENCODING": "utf-8", "PYTHONWARNINGS": "ignore", "IGRIS_TEST_LOG": "1"}
     busy, bad, ran, began = [], [], 0, time.time()
     while left or busy:
         while left and len(busy) < room:
@@ -46,9 +46,11 @@ def main():
             ran += int(m[1]) if m else 0
             good = p.returncode == 0 and m
             print(f"{'ok ' if good else 'BAD'} {name}: {m[0] if m else 'did not end'} in {time.time() - since:.0f} s", flush=True)
-            if not good:
+            if good:
+                print("".join(f"    {line}\n" for line in text.splitlines() if "did not wake up" in line), end="")
+            else:
                 bad.append(name)
-                print(text[-6000:], flush=True)
+                print(text[-20000:], flush=True)  # with his own log between the lines
         time.sleep(.1)
     print(f"{ran} tests in {time.time() - began:.0f} s, {len(bad)} groups with mistakes: {', '.join(bad) or 'none'}")
     return 1 if bad or ran != sum(found.values()) else 0

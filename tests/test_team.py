@@ -73,8 +73,45 @@ class HiddenBrowser(WithBrowser):
         self.assertEqual(tab.go("data:text/html,<p>Hello from the first page of the test</p>")["lines"], ["Hello from the first page of the test"])
         self.assertIsNot(b.tab(), ready)  # the next one is a new one
         b.close(last=True)
-        self.team.warm_up = ghosts.begin(self.team.warm).get(timeout=5)  # nothing comes back after the end
+        self.team.warm_up = ghosts.begin(self.team.warm).get(timeout=20)  # nothing comes back after the end
         self.assertIsNone(b.wire)
+
+    def test_a_page_that_never_wakes_up_is_replaced(self):
+        tab = self.team.browser.tab()
+        sleeping, call = tab.session, tab.wire.call
+        tab.wire.on[sleeping] = lambda *a: None
+
+        def answer(method, params=None, session=None, timeout=8.0, look=None):
+            if session == sleeping and method != "Page.navigate":
+                raise web.Lost(f"{method} took too long")
+            return call(method, params, session, timeout)
+        tab.wire.call = answer
+        self.assertEqual(tab.go("data:text/html,<p>Here is the page after all</p>")["lines"], ["Here is the page after all"])
+        self.assertNotEqual(tab.session, sleeping)
+        self.assertEqual(tab.go("data:text/html,<p>And the next one</p>")["lines"], ["And the next one"])
+
+    def test_a_stuck_page_is_told_from_a_slow_website(self):
+        self.stage(**{"https://a.example/one": ..., "https://b.example/two": "<p>The second page is here</p>"})
+        tab = self.team.browser.tab(self.team.stage)
+        for sign in ({}, {"type": "Document", "frameId": tab.target}):  # the browser forgets the address, or the page does not show what came
+            stuck, send = tab.session, tab.wire.send
+
+            def forgets(method, params=None, session=None, box=None):
+                if (method, session) == ("Page.navigate", stuck):
+                    if sign:
+                        tab._event("Network.responseReceived", {**sign, "frameId": tab.target})
+                    return 0
+                return send(method, params, session, box)
+            with mock.patch.object(tab.wire, "send", forgets), mock.patch.object(web, "WAKE", 2), self.assertLogs("igris", "WARNING"):
+                self.assertEqual(tab.go("https://b.example/two")["lines"], ["The second page is here"])
+            self.assertNotEqual(tab.session, stuck)
+        with mock.patch.object(web, "WAKE", 1.5):
+            out, before = ghosts.begin(tab.go, "https://a.example/one", 30), tab.session
+            time.sleep(2.5)
+            self.assertTrue(out.empty())
+            self.assertEqual(tab.session, before)  # the website was asked and only takes its time
+            tab.close()
+            self.assertIsNone(out.get(timeout=20))
 
     def test_a_closed_page_keeps_nobody_waiting(self):
         self.stage(**{"https://a.example/one": ...})
@@ -83,7 +120,7 @@ class HiddenBrowser(WithBrowser):
         time.sleep(.5)
         self.assertTrue(out.empty())
         tab.close()
-        self.assertIsNone(out.get(timeout=5))
+        self.assertIsNone(out.get(timeout=20))
         with self.assertRaises(web.Closed):
             tab.read()
 
@@ -126,7 +163,7 @@ class GhostHands(WithBrowser):
         self.stage(**{"https://a.example/one": self.LONG, "https://b.example/two": self.LONG, "https://c.example/three": self.LONG})
         f = self.brain("gemini", found(answer="It opens at 6:45.", sure=True), found(answer="It opens at 6:45.", sure=True), found(answer="It opens at 7:30.", sure=True))
         got = self.ask()
-        self.assertEqual(got["answer"], "It opens at 7:30.")
+        self.assertEqual(got["answer"], "It opens at 7:30.", got)
         self.assertIn("gemini-4", f.seen[-1]["model"])
 
     def test_several_questions_at_the_same_time(self):

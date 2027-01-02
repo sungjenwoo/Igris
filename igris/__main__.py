@@ -1,5 +1,4 @@
 import argparse
-import importlib
 import json
 import logging
 import sys
@@ -8,7 +7,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, bar, hands, paths, window
+from . import VERSION, bar, hands, paths, voice, window
 
 
 def running():
@@ -85,13 +84,11 @@ def main() -> int:
         threading.Thread(target=hands.know_apps, daemon=True).start()
     if me.awake:  # he started again by himself, so the next question can come at once
         me.ahead.warm()
-    if (Path(__file__).parent / "voice.py").exists():  # the voice part, see VOICE.md
-        try:
-            importlib.import_module("igris.voice").start(me)
-            me.voice = True
-        except Exception:
-            log.exception("the voice part did not start")
-            me.tell("My voice part did not start. The reason is in igris.log.")
+    try:
+        voice.start(me)  # see VOICE.md
+    except Exception:
+        log.exception("the voice part did not start")
+        me.tell("My voice part did not start. The reason is in igris.log.")
     log.info("Igris %s is ready on port %s", VERSION, door.port)
     if not a.no_window:
         me.on_call()

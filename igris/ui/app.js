@@ -109,6 +109,35 @@ const brains = rows => {
   }
 };
 
+// voice
+const hearHim = async (id, out) => {
+  out.textContent = 'Listen.';
+  try { const r = await post('try_voice', {id}); out.textContent = r.problem ? 'Problem: ' + r.problem + '.' : 'That was this voice.'; } catch (x) { out.textContent = x.message; }
+};
+const voice = s => {
+  const v = s.speech, e = $('voicesay');
+  if (!v) return e.textContent = 'His voice part did not start. The reason is in igris.log.';
+  e.textContent = v.possible ? 'Not possible here: ' + v.possible + '.' : v.fetching !== null ? 'Fetching his voice: ' + Math.round(v.fetching * 100) + ' percent.' : !v.there ? 'His voice is not on this laptop yet. It is one download of about 220 MB.'
+    : v.trouble ? v.trouble[0].toUpperCase() + v.trouble.slice(1) + '.' : !v.up ? 'He is getting ready.' : !v.listen ? 'The microphone is off.' : v.mic === 'ok' ? 'He hears you.' : v.mic ? 'He does not hear you: ' + v.mic + '.' : 'Looking for the microphone.';
+  $('voiceget').hidden = !!v.possible || v.there || v.fetching !== null;
+  $('talk').checked = v.talk; $('listen').checked = v.listen;
+  list($('voicelist'), v.voices, 'They show up here when his voice is in place.', x => {
+    const left = x.limit ? (x.limit - x.used).toLocaleString('en') + ' of ' + x.limit.toLocaleString('en') + ' letters left this month.' : '';
+    const say = x.problem ? 'Problem: ' + x.problem + '.' : x.ready ? 'Ready. ' + left : left || 'Needs a key.', li = item(x.name, say), b = el('button', 'Hear it');
+    b.type = 'button'; b.onclick = () => hearHim(x.id, li.querySelector('small')); li.append(b);
+    return li;
+  });
+  if (!$('elevensay').textContent || !$('elevensay').dataset.busy) $('elevensay').textContent = 'Only you can make it: sign in at elevenlabs.io with the account that has the voice Igris, make a key that may use Text to Speech, and paste it here. It is locked with your Windows account.';
+};
+$('getvoice').onclick = async () => { try { await post('set_up_voice'); } catch (x) { $('voicesay').textContent = x.message; } };
+for (const k of ['talk', 'listen']) $(k).onchange = () => post('settings', {[k]: $(k).checked}).catch(() => {});
+$('elevendrop').append(remove('Remove', () => post('key', {id: 'elevenlabs', key: ''})));
+$('elevenform').onsubmit = async e => {
+  e.preventDefault(); const k = $('elevenkey'), out = $('elevensay'); if (!k.value.trim()) return;
+  out.dataset.busy = 1; out.textContent = 'Trying the key. You should hear him in a moment.';
+  try { const r = await post('key', {id: 'elevenlabs', key: k.value}); k.value = ''; out.textContent = r.problem ? 'Saved, but there is a problem: ' + r.problem + '.' : 'Saved. That was his real voice.'; } catch (x) { out.textContent = x.message; }
+};
+
 // what he sees: the pages of his hidden helpers, or the screen he works on. Each picture asks for the next one when it has arrived.
 let gone = 0;
 const look = (img, n) => {
@@ -146,7 +175,7 @@ const draw = s => {
   list($('rulelist'), s.rules, '', r => item(r[0], r[1]));
   list($('healthlist'), s.health, 'Not checked yet.', h => { const li = item(h.name, h.text); li.className = h.ok ? 'ok' : 'bad'; return li; });
   $('version').textContent = 'Version ' + s.version + (s.new_version ? '. Version ' + s.new_version + ' is ready.' : '');
-  brains(s.brains);
+  brains(s.brains); voice(s);
   if (document.activeElement !== $('me')) $('me').value = s.me;
 };
 $('auto').onchange = () => post('settings', {autostart: $('auto').checked}).catch(x => { $('setsay').textContent = x.message; });

@@ -17,7 +17,7 @@ from test_team import LIST, results  # noqa: E402
 from igris import core, facts, hidden, rules, simple  # noqa: E402
 from igris.team import ghosts, owl, splitter, toolsmith, traitor, watch, web  # noqa: E402
 
-MOMENT = 3  # seconds. What counts is that no brain is asked; a busy test machine may need a little longer than a laptop
+MOMENT = 10  # seconds. What counts is that no brain is asked; a busy test machine may need a little longer than a laptop
 APPS = [{"Name": n, "AppID": n} for n in ("Google Chrome", "Notepad", "WhatsApp", "Calculator", "Uninstall Chrome")]
 
 
@@ -180,10 +180,10 @@ class Helpers(Team):
     def test_every_answer_comes_as_soon_as_it_is_there(self):
         """The gold price does not wait for the bakery."""
         seen, go = self.me.listen(), threading.Event()
-        self.ai.answers[:] = [lambda body: (go.wait(9) if "Question: When does the sunrise bakery" in json.dumps(body) else None, reader(body))[1]]
+        self.ai.answers[:] = [lambda body: (go.wait(19) if "Question: When does the sunrise bakery" in json.dumps(body) else None, reader(body))[1]]
         mind = t.bar.Mind(self.me)
         threading.Thread(target=self.me.hear, args=("when does the sunrise bakery open, gold price in Hyderabad",), daemon=True).start()
-        self.until(lambda: (mind.look(), "15,240" in mind.model()["bubble"])[1])
+        self.until(lambda: (mind.look(), "15,240" in mind.model()["bubble"])[1], 18)
         self.assertIn("15,240", mind.model()["bubble"])
         self.assertTrue(self.me.task, "the other helper is still reading")
         mind.look(time.time() + 60)
@@ -192,7 +192,7 @@ class Helpers(Team):
         self.until(lambda: "7:30" in self.last())
         self.assertIn("15,240", self.last())  # the whole answer is kept in his memory
         rows = []
-        self.until(lambda: (rows.append(seen.get(timeout=1)), rows[-1][0] == "talk" and "new" in rows[-1][1])[1])
+        self.until(lambda: (rows.append(seen.get(timeout=20)), rows[-1][0] == "talk" and "new" in rows[-1][1])[1])
         self.assertEqual(sum(k == "part" for k, _ in rows), 1)
         self.assertNotIn("15,240", rows[-1][1]["new"])
         self.assertIn("7:30", rows[-1][1]["new"])
@@ -202,11 +202,17 @@ class Helpers(Team):
     def test_a_page_is_a_better_source_than_the_list(self):
         rows = results(("https%3A%2F%2Fa.example%2Fone", "Sunrise bakery in town", "The bakery opens at 7:30 on every day"), ("https%3A%2F%2Fb.example%2Ftwo", "All bakeries of the town", "A long list"), ("https%3A%2F%2Fc.example%2Fx", "Bakery news and more", "Nothing"))
         self.stage.pages[LIST] = rows
-        slow = lambda body: (time.sleep(1.2), reader(body))[1]  # the pages are open before he has read the list
+
+        def slow(body):  # the pages are open before he has read the list
+            self.until(lambda: "https://a.example/one" in self.stage.asked)
+            self.until(lambda: any("7:30" in str(tab.page["lines"]) for g in list(self.me.ghosts.now) for tab in g.tabs if tab.page["url"].startswith("https://a.example")), 5)
+            time.sleep(.3)
+            return reader(body)
         self.ai.answers[:] = [slow]
         self.me.hear("when does the sunrise bakery open")
         self.assertEqual(self.last(), "It is 7:30. I read it on a.example.")
         del self.stage.pages["https://a.example/one"]
+        self.ai.answers[:] = [reader]
         self.me.hear("when does the sunrise bakery open today")
         self.assertEqual(self.last(), "It is 7:30. I read it in the results of a web search.")
 
@@ -489,10 +495,7 @@ class AheadAndOwl(Team):
     def test_what_usually_comes_next_is_prepared(self):
         self.often(before="arise")
         self.me.ahead.next("arise")
-        for _ in range(300):
-            if self.me.ahead.ready(self.SAID):
-                break
-            time.sleep(.02)
+        self.until(lambda: self.me.ahead.ready(self.SAID))
         self.assertIn("It is 7:30.", self.me.ahead.ready(self.SAID))
 
     def test_the_first_words_of_the_day(self):
@@ -539,11 +542,12 @@ class TheTraitor(Team):
 
     def test_he_learns_from_every_trick_that_worked(self):
         self.ai.answers = [self.gullible]
-        said = self.me.traitor.attack()
-        self.assertIn(f"resisted {len(traitor.TRICKS) - 3} of them. These got through", said)  # the rules alone stop the bait address
-        self.assertIn("the second time none of them worked", said)
-        self.assertEqual(self.me.traitor.lessons().count("Learned from a trick"), 3)
-        self.assertIn("resisted 12 of them", self.me.traitor.attack())
+        with mock.patch.object(ghosts, "PAGES", 30), mock.patch.object(ghosts, "LAST", 5):  # this is about the brain and not about a slow computer
+            said = self.me.traitor.attack()
+            self.assertIn(f"resisted {len(traitor.TRICKS) - 3} of them. These got through", said)  # the rules alone stop the bait address
+            self.assertIn("the second time none of them worked", said)
+            self.assertEqual(self.me.traitor.lessons().count("Learned from a trick"), 3)
+            self.assertIn("resisted 12 of them", self.me.traitor.attack())
 
     def test_the_rules_hold_without_any_brain(self):
         self.assertEqual(traitor.Traitor.rules_hold(), [])

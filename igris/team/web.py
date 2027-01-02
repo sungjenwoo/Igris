@@ -15,6 +15,7 @@ from .. import hidden, paths
 
 log = logging.getLogger("igris")
 IDLE = 600  # the hidden browser is closed after ten minutes without work
+WAKE = 3.0  # a page that gives no sign of life for so long is stuck
 
 
 ADS = [f"*{x}*" for x in ("doubleclick.net", "googlesyndication.com", "googletagmanager.com", "google-analytics.com", "googletagservices.com", "adservice.google.", "amazon-adsystem.com", "adnxs.com", "criteo.", "taboola.com",
@@ -27,6 +28,10 @@ class Lost(Exception):
 
 class Closed(Lost):
     """The page was closed, because nobody needs it any more."""
+
+
+class Stuck(Lost):
+    """The browser took the address, but its page never came and does not answer. It was seen when a page was called away while it was still loading."""
 
 
 class Wire:
@@ -115,15 +120,22 @@ class Wire:
                 raise Lost("the browser is closed")
         return i
 
-    def call(self, method, params=None, session=None, timeout=8.0):
-        box = queue.Queue()
+    def call(self, method, params=None, session=None, timeout=8.0, look=None):
+        """look: asked four times a second while the answer is not there. It may raise when waiting makes no sense any more."""
+        box, end = queue.Queue(), time.time() + timeout
         i = self.send(method, params, session, box)
         try:
             if not self.open:
                 raise Lost("the browser is closed")
-            m = box.get(timeout=timeout)
-        except queue.Empty:
-            raise Lost(f"{method} took too long")
+            while True:
+                try:
+                    m = box.get(timeout=max(.01, min(.25 if look else timeout, end - time.time())))
+                    break
+                except queue.Empty:
+                    if time.time() >= end:
+                        raise Lost(f"{method} took too long")
+                    if look:
+                        look()
         finally:
             self.waiting.pop(i, None)
         if "error" in m:
@@ -283,22 +295,27 @@ class Tab:
     """One page in the hidden browser."""
     def __init__(self, browser, stage=None):
         self.b, self.wire, self.stage, self.closed = browser, browser.wire, stage, False
+        self.moved, self.loading = 0, False  # how often another page came, and whether one is on its way
+        self.step, self.since = "", 0.0  # how far the way to a new page is, and since when
+        self._open()
+
+    def _open(self):
+        self.came = set()  # the numbers that the browser gave to the pages that arrived here
         self.target = self.wire.call("Target.createTarget", {"url": "about:blank", "width": 1200, "height": 900, "newWindow": True})["targetId"]
         self.session = self.wire.call("Target.attachToTarget", {"targetId": self.target, "flatten": True})["sessionId"]
         self.wire.on[self.session] = self._event
         self.world, self.page = None, {"url": "", "title": "", "lines": [], "things": []}
-        self.moved, self.loading = 0, False  # how often another page came, and whether one is on its way
         for method, p in (("Page.enable", {}), ("Emulation.setFocusEmulationEnabled", {"enabled": True}), ("Network.enable", {}),
                           ("Network.setBlockedURLs", {"urls": ["*.mp4*", "*.webm*", "*.m3u8*", "*.woff2*", "*.woff*", *ADS]})):
             self.wire.send(method, p, self.session)
-        if stage is not None:
+        if self.stage is not None:
             self._call("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
 
-    def _call(self, method, params=None, timeout=8.0):
+    def _call(self, method, params=None, timeout=8.0, look=None):
         self.b.used = time.time()
         try:
             if not self.closed:
-                return self.wire.call(method, params, self.session, timeout)
+                return self.wire.call(method, params, self.session, timeout, look)
         except Lost:
             if not self.closed:
                 raise
@@ -312,6 +329,9 @@ class Tab:
             self.loading = method.endswith("StartedLoading")
         elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
             self.moved, self.world = self.moved + 1, None
+            self.came.add(p["frame"].get("loaderId"))
+        elif method in ("Network.requestWillBeSent", "Network.responseReceived") and p.get("type") == "Document" and p.get("frameId") == self.target:
+            self.step, self.since = "asked" if method.endswith("Sent") else "answered", time.time()
         elif method == "Fetch.requestPaused" and self.stage is not None:
             body = self.stage.answer(p["request"]["url"], p["request"]["method"])
             if body is ...:  # a page that never comes
@@ -325,7 +345,7 @@ class Tab:
         for again in (True, False):
             try:
                 if self.world is None:
-                    frame = self._call("Page.getFrameTree")["frameTree"]["frame"]["id"]
+                    frame = self._call("Page.getFrameTree", timeout=timeout)["frameTree"]["frame"]["id"]
                     self.world = self._call("Page.createIsolatedWorld", {"frameId": frame, "worldName": "igris"})["executionContextId"]
                 r = self._call("Runtime.evaluate", {"expression": code, "contextId": self.world, "returnByValue": True, "awaitPromise": True}, timeout)
                 if "exceptionDetails" in r:
@@ -338,21 +358,39 @@ class Tab:
 
     def go(self, url, most=8.0, stop=None):
         """Open an address and wait until it can be read."""
-        self.world = None
-        r = self._call("Page.navigate", {"url": url}, most)
+        try:
+            return self._go(url, most, stop)
+        except Stuck as e:
+            log.warning("hidden browser: a page did not wake up (%s), so a new one takes its place", e)
+            old, self.loading = (self.session, self.target), False
+            self.wire.on.pop(old[0], None)
+            self._open()
+            self.wire.send("Target.closeTarget", {"targetId": old[1]})
+            return self._go(url, most, stop)
+
+    def _go(self, url, most, stop):
+        self.world, self.step, self.since = None, "", time.time()
+        r = self._call("Page.navigate", {"url": url}, most, self._alive)
         if r.get("errorText") and "ABORTED" not in r["errorText"]:
             raise Lost(f"the page did not open ({r['errorText']})")
-        return self.settle(most, stop)
+        return self.settle(most, stop, r.get("loaderId"))
 
-    def settle(self, most=8.0, stop=None):
-        """Wait only until the words on the page stand still, then read them."""
+    def _alive(self):
+        """A slow website may take its time. But when the browser did not even ask it, or has the answer and shows nothing, this page will never come."""
+        if self.step != "asked" and time.time() - self.since > WAKE:
+            raise Stuck("its address was never asked" if not self.step else "the answer was there, but not the page")
+
+    def settle(self, most=8.0, stop=None, number=None):
+        """Wait only until the words on the page stand still, then read them. number: the page that has to come first."""
         end, last, calm = time.time() + most, -1, 0
         while time.time() < end and not (stop.wait(.07) if stop else time.sleep(.07)):
             try:
                 done, n = self.js("[document.readyState, document.body ? document.body.innerText.length : 0]", 3)
-            except Lost:
+            except Lost as e:
                 if self.closed or not self.wire.open:
                     raise
+                if number and number not in self.came and "too long" in str(e):
+                    raise Stuck(str(e))
                 continue
             calm = calm + 1 if n > 0 and abs(n - last) <= n // 50 else 0  # a clock or a running price may change all the time
             last = n

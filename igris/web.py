@@ -152,7 +152,11 @@ class Handler(BaseHTTPRequestHandler):
                 return {"text": me.tell(me.do("install_update", {}))["text"]}
         elif path == "/api/key":
             keybox.save(str(a["id"]), str(a["key"]))
+            if a["id"] == "elevenlabs":
+                return {"problem": me.speech.try_voice("elevenlabs") if a["key"].strip() and me.speech and me.speech.up else me.speech and me.speech.order("keys") or ""}
             problem = me.brain.test(a["id"]) if a["key"].strip() else ""
+            if me.speech:
+                me.speech.order("keys")
             me.send("state")
             return {"problem": problem}
         elif path == "/api/settings":
@@ -165,6 +169,13 @@ class Handler(BaseHTTPRequestHandler):
                 me.set(owl=a["owl"] is True)
             if "autostart" in a:
                 window.set_autostart(a["autostart"] is True)
+            for k in ("talk", "listen"):
+                if k in a and me.speech:
+                    me.speech.choose(**{k: a[k] is True})
+        elif path == "/api/set_up_voice":
+            return by_hand("set_up_voice", {})
+        elif path == "/api/try_voice":
+            return {"problem": me.speech.try_voice(str(a["id"])) if me.speech else "my voice part did not start"}
         elif path == "/api/test_tricks":
             return {"text": me.do("test_tricks", {})}
         elif path == "/api/icon":
