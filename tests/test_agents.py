@@ -17,7 +17,7 @@ from test_team import LIST, results  # noqa: E402
 from igris import core, facts, hidden, rules, simple  # noqa: E402
 from igris.team import ghosts, owl, splitter, toolsmith, traitor, watch, web  # noqa: E402
 
-MOMENT = 3  # seconds. What counts is that no brain is asked; a busy test machine may need a little longer than a laptop
+MOMENT = 10  # seconds. What counts is that no brain is asked; a busy test machine may need a little longer than a laptop
 APPS = [{"Name": n, "AppID": n} for n in ("Google Chrome", "Notepad", "WhatsApp", "Calculator", "Uninstall Chrome")]
 
 

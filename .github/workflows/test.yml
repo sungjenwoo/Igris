@@ -16,6 +16,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: All tests, several groups at the same time
         run: python tests/all.py 2
+        env:  # the system disk of this computer sometimes stands still for seconds, and his memory writes to the disk after every sentence
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         timeout-minutes: 12
       - name: No offer to fetch his voice while the other parts are tried (voice.yml tries the voice)
         shell: pwsh
