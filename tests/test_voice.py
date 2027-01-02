@@ -229,11 +229,13 @@ class Talk(Base):
     def test_offers_to_fetch_and_fetches(self):
         self.gone = [(Path(self.dir) / "voice" / "x", "u", "s", 222_000_000)]
         self.me.wake()
+        self.settle()
         self.v.heard_at = time.time() - 10
         self.v._quiet()
         self.assertIn("222 MB", self.last())
         self.me.hear("no")
         self.assertIn("set up your voice", self.last())
+        self.settle()
         self.v.offered = False
         self.v.heard_at = time.time() - 10
         self.v._quiet()
