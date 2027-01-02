@@ -120,7 +120,7 @@ class Ears:
         self.hearing, self.tell, self.mic, self.meter_ = hearing, tell, mic or sound.Mic, meter or sound.Meter
         self.mode, self.closing, self.state = "rest", False, ""
         self.quiet_until, self.stopped, self.own = 0.0, 0.0, ""        # he speaks, or spoke a moment ago; what he says
-        self.talking, self.echo, self.played, self.before, self.sounds = False, Echo(), np.zeros(0), np.zeros(LOW), threading.Lock()
+        self.came, self.talking, self.echo, self.played, self.before, self.sounds = 0.0, False, Echo(), np.zeros(0), np.zeros(LOW), threading.Lock()
         self._clear()
         self.old, self.meter, self.loud_at, self.looked = collections.deque(maxlen=int(BEFORE * HEAR / WINDOW)), None, 0.0, 0.0
         self.floor, self.back, self.tried, self.gain, self.peak, self.since = .004, collections.deque(maxlen=int(1.5 * HEAR / WINDOW)), 0, 1.0, 0, time.time()
@@ -133,7 +133,7 @@ class Ears:
         self.own = words_ or self.own
         if on and not self.talking:
             with self.sounds:
-                self.played = np.zeros(0)
+                self.played = np.zeros(int(min(WINDOW, max(0.0, time.time() - self.came) * HEAR)))  # where the microphone is now, so that his voice comes back after the same time as before
                 self.echo.again()
         self.talking = on
         if not on:
@@ -215,6 +215,7 @@ class Ears:
     # ---- what the sound means
     def take(self, raw):
         """One piece of 32 ms."""
+        self.came = time.time()
         self._level(raw)
         x = self._louder(raw.astype(np.float32) / 32768)
         if self.talking or time.time() < self.quiet_until:

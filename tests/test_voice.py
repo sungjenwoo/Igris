@@ -54,6 +54,12 @@ class Web(ThreadingHTTPServer):
 
 
 class Words(unittest.TestCase):
+    def test_his_name_as_it_was_really_heard(self):
+        for t in ("Igris, rest", "Itgrees, rest", "Arees, Clear our talk", "Herees, rest.", "Agrees? No", "Igrees, Clear our talk", "aggrees. Rest", "Igress, rest", "ag grist, rest"):
+            self.assertTrue(words.heard(t)[0], t)
+        for t in ("Here's the thing", "Areas near the gate", "Degrees are in Celsius", "I agree with you", "Arise", "Progress is slow", "Are you there", "Errors happen"):
+            self.assertFalse(words.heard(t)[0], t)
+
     def test_arise(self):
         for t in ("Arise", "Aise", "Arise.", "Arrive", "I rise", "Arise, Igris", "Arise ag grist", "Igress arise", "Eges arise", "Hey Igris, arise!"):
             self.assertEqual(words.wakes(t), "", t)

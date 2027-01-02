@@ -61,10 +61,10 @@ def _far(a, b):
 
 def is_name(word):
     """Is this his name? It is no English word, so it comes as 'Igress', 'Egris' or 'Agress'."""
-    w = re.sub(r"^[lhdn](?=[aei]g)", "", re.sub(r"[^a-z]", "", word.lower()))
-    if w in ("iris", "igor", "greece"):
+    w = re.sub(r"^it(?=gr)", "i", re.sub(r"^[lhdn](?=[aei]g)", "", re.sub(r"[^a-z]", "", word.lower())))  # 'Itgrees'
+    if w in ("iris", "igor", "greece") or re.fullmatch(r"h?[aei]r(?:ee|i)s+", w):  # 'Arees'
         return True
-    if not 4 <= len(w) <= 9 or "g" not in w or w in ("agree", "agreed", "ages", "again", "image", "eggs", "eager", "eight", "angry"):
+    if not 4 <= len(w) <= 9 or "g" not in w or w in ("agree", "agreed", "egrees", "ages", "again", "image", "eggs", "eager", "eight", "angry"):
         return False
     w = re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiouy]+", "i", w))
     return w[:2] == "ig" and _far(w, "igris") <= (2 if w.startswith("igr") and len(w) <= 7 else 1)

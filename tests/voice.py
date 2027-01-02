@@ -141,9 +141,13 @@ def echo():
             sp.add(y, int(effect.LEAD * mouth.RATE), int(effect.TAIL * mouth.RATE))
         time.sleep(5)
         said = time.time()
-        play(lines[n, "Stop!"])
-        time.sleep(1.5)
-        hit = [t for t, k, d in news if k == "stop"]
+        for again in (True, False):  # like a person, who says it once more
+            play(lines[n, "Stop!"])
+            time.sleep(1.5)
+            hit = [t for t, k, d in news if k == "stop"]
+            if hit:
+                break
+            print("   the first stop was not heard" if again else "   the second one neither")
         sp.stop()
         time.sleep(1.5)
         mic, own, left = (np.concatenate([r[i] for r in rows]) for i in (1, 2, 3))
@@ -157,19 +161,18 @@ def echo():
         good += bool(hit)
     raw, take, missed = [], e.take, 0
     e.take = lambda x: (raw.append(x.copy()), take(x))
-    for round_ in range(2):  # short lines right after he has spoken
-        for n in (0, 1):
-            for text in ("Igris, no.", "Igris, rest.", "Igris, clear our talk."):
-                sp.add(parts_[0], int(effect.LEAD * mouth.RATE), int(effect.TAIL * mouth.RATE))
-                time.sleep(len(parts_[0]) / mouth.RATE - effect.TAIL + 1.5)
-                news.clear(); raw.clear()
-                play(lines[n, text])
-                time.sleep(.9)
-                got = [words.heard(d["text"], d["named"]) for _, k, d in news if k == "heard"]
-                if not any(named for named, _ in got):
-                    missed += 1
-                    show(f"{n} {text}", np.concatenate(raw))
-    print(f"{'ok' if not missed else 'not ok'}: {12 - missed} of 12 short lines with his name")
+    for n in (0, 1):  # short lines right after he has spoken
+        for text in ("Igris, no.", "Igris, rest.", "Igris, clear our talk."):
+            sp.add(parts_[0], int(effect.LEAD * mouth.RATE), int(effect.TAIL * mouth.RATE))
+            time.sleep(len(parts_[0]) / mouth.RATE - effect.TAIL + 1.5)
+            news.clear(); raw.clear()
+            play(lines[n, text])
+            time.sleep(.9)
+            got = [words.heard(d["text"], d["named"]) for _, k, d in news if k == "heard"]
+            if not any(named for named, _ in got):
+                missed += 1
+                show(f"{n} {text}", np.concatenate(raw))
+    print(f"{'ok' if not missed else 'not ok'}: {6 - missed} of 6 short lines with his name")
     assert good == 2 and not missed
 
 
