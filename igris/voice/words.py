@@ -1,4 +1,5 @@
 """Words on their way into his mouth and out of his ears. No sound here, so it can be tested anywhere."""
+import math
 import re
 
 from .. import rules, simple
@@ -150,9 +151,35 @@ def heard(text, before=False):
     return named, times(rest)
 
 
+def sure(chances):
+    """How sure the hearing was, 0 to 1, by the four pieces of the sentence that were hardest to hear."""
+    row = sorted(min(0.0, c) for c in chances or [])[:4]
+    return round(math.exp(sum(row) / len(row)), 2) if row else 0.0
+
+
+_GO_ON = {"to", "the", "a", "an", "and", "in", "on", "for", "of", "with", "at", "my", "is", "are", "from", "that", "about", "or", "by", "your", "his", "her", "then", "please", "um", "uh", "if", "when", "because", "but", "into", "say", "saying", "called", "named"}
+_ALONE = {"open", "play", "search", "search for", "find", "find me", "remind me", "write", "send", "tell me", "show me", "call", "close", "set", "remember", "what", "who", "how", "where", "when", "can you", "could you", "i want", "i want you", "go", "start", "igris", "read", "translate", "turn", "make", "take", "what is the", "send a message", "write a message", "write an email"}
+
+
+def unfinished(text):
+    """Does this sentence wait for more words? Somebody who thinks for a moment in the middle must not get half an order done."""
+    _, t = heard(text)
+    w = simple.plain(t).split()
+    return not w or w[-1] in _GO_ON and not (len(w) > 1 and w[-1] in ("on", "in", "about", "for", "please")) or " ".join(w) in _ALONE or text.rstrip().endswith((",", "-", "..."))
+
+
 PLACES = """Ahmedabad Amritsar Aurangabad Bangalore Bengaluru Bhopal Bhubaneswar Chandigarh Charminar Chennai Coimbatore Dehradun Delhi Gachibowli Golconda Gurugram Guwahati
 Hyderabad Indore Jaipur Kanpur Karimnagar Khammam Kolkata Kurnool Lucknow Ludhiana Madhapur Madurai Mangalore Mumbai Mysore Nagpur Nellore Nizamabad Noida Patna Pune Rajahmundry
 Secunderabad Srinagar Surat Telangana Tirupati Trivandrum Vadodara Varanasi Vijayawada Visakhapatnam Warangal""".split()
+
+
+APPS = "YouTube WhatsApp Chrome Gmail Google Spotify Notepad Instagram Telegram Facebook Calculator Excel PowerPoint Netflix Telugu Hindi".split()
+
+
+def listen_for(facts=()):
+    """Names that his ears shall prefer, his own and those from his memory too."""
+    mine = [w for f in facts for w in re.findall(r"(?<!^)(?<![.!?] )\b[A-Z][a-z]{2,}\b", f)]
+    return list(dict.fromkeys(["Igris", *APPS, *PLACES, *mine[-60:]]))
 
 
 def mend(text, facts=()):
@@ -168,6 +195,12 @@ def mend(text, facts=()):
         return near[1] if near[0] <= (3 if len(w) > 8 else 2 if len(w) > 7 else 1) and (m[0][0].isupper() or len(w) > 7) else m[0]
     text = re.sub(r"^(?:whether|wetter|weetather) (?=in |at |for |today|tomorrow|now)", "Weather ", text, flags=re.I)
     return re.sub(r"[A-Za-z]{5,}", one, text)
+
+
+def right_or_wrong(text):
+    """For "Did you say ...?": here a small word is enough, because the order itself is asked about once more where it matters."""
+    t = simple.plain(text)
+    return yes_or_no(text) or ("yes" if re.match(r"(?:yeah|yep|yup|ya|ok|okay|sure|right|correct|exactly|that's right|i did)\b", t) and len(t.split()) < 4 else "no" if re.match(r"(?:wrong|nah|not that|i did not|i didn't)\b", t) else "")
 
 
 def yes_or_no(text):

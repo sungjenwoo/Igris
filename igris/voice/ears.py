@@ -4,6 +4,7 @@ While he rests, only the word Arise goes further. While he speaks, only the word
 """
 import collections
 import logging
+import os
 import threading
 import time
 
@@ -14,19 +15,23 @@ from . import sound, words
 
 log = logging.getLogger("igris")
 HEAR, WINDOW = sound.HEAR, sound.WINDOW
-BEFORE, PAUSE, LONGEST = .45, .32, 28.0    # seconds: kept from before the first word, waited for more words, one sentence at most
+BEFORE, PAUSE, THINKS, LONGEST = .6, .5, 1.5, 28.0    # seconds: kept from before the first word, waited for more words, waited when the sentence has no end yet, one sentence at most
 LOW = 32
 SOFT = np.sinc(np.arange(-LOW // 2, LOW // 2 + 1) * .62) * np.hanning(LOW + 3)[1:-1]  # leaves out what is too high for the microphone's pace
 SOFT /= SOFT.sum()
 PAD = np.zeros(int(HEAR * .4), np.float32)
+KEEP = .35  # seconds
+BOOST = 1.0  # how much a known name is preferred
+SLOW = 2.5  # seconds: when the better ears need longer than this again and again, the small ones go on alone
 
 
 class Hearing:
     """Turns sound into words (NVIDIA Parakeet), knows speech from noise (Silero), and has a second ear for the word Arise alone (Zipformer)."""
     def __init__(self, folder):
         import sherpa_onnx as so
-        d = next(folder.glob("*parakeet*"))
+        d = next(folder.glob("*parakeet*110m*"))
         self.model = so.OfflineRecognizer.from_nemo_ctc(model=str(d / "model.int8.onnx"), tokens=str(d / "tokens.txt"), num_threads=2)
+        self.folder, self.big, self.names, self.took = folder, None, "", collections.deque(maxlen=4)
         c = so.VadModelConfig()
         c.silero_vad.model = str(folder / "silero_vad.onnx")
         c.silero_vad.threshold, c.silero_vad.min_silence_duration, c.silero_vad.min_speech_duration, c.silero_vad.max_speech_duration = .45, .30, .12, 30
@@ -41,6 +46,42 @@ class Hearing:
             return so.KeywordSpotter(tokens=str(d / "tokens.txt"), encoder=name("encoder", ".int8"), decoder=name("decoder"), joiner=name("joiner", ".int8"),
                                      keywords_file=str(folder / file), keywords_threshold=.1, keywords_score=1.5, num_threads=1)
         self.caller, self.stopper, self.over = one_word("arise.txt", "▁A RI SE @ARISE\n▁A ▁RI SE @A_RISE\n"), one_word("stop.txt", "▁ST O P @STOP\n"), None
+
+    def better(self):
+        """Load the better ears, when they are there. The small ones work meanwhile, and always for the words so far."""
+        import sherpa_onnx as so
+        from . import fetch
+        d = self.folder / fetch.BETTER
+        if self.big or not d.exists():
+            return bool(self.big)
+        try:
+            began, file = time.time(), self.folder / "names.txt"
+            file.write_text("Igris\n", encoding="utf-8")
+            big = so.OfflineRecognizer.from_transducer(encoder=str(d / "encoder.int8.onnx"), decoder=str(d / "decoder.int8.onnx"), joiner=str(d / "joiner.int8.onnx"), tokens=str(d / "tokens.txt"),
+                                                       num_threads=min(4, max(2, (os.cpu_count() or 4) // 2)), model_type="nemo_transducer", decoding_method="modified_beam_search",
+                                                       hotwords_file=str(file), hotwords_score=BOOST, modeling_unit="bpe", bpe_vocab=str(d / "bpe.vocab"))
+            s = big.create_stream()
+            s.accept_waveform(HEAR, np.zeros(HEAR, np.float32))
+            big.decode_stream(s)  # the first time is slow
+            self.big = big
+            log.info("better ears are ready after %.1f s", time.time() - began)
+        except Exception:
+            log.exception("better ears")
+        return bool(self.big)
+
+    def sentence(self, x):
+        """A whole sentence, as well as he can: (words, how sure he is from 0 to 1, or None when only the small ears heard it)."""
+        if not self.big:
+            return self.words(x), None
+        began = time.time()
+        s = self.big.create_stream(self.names) if self.names else self.big.create_stream()
+        s.accept_waveform(HEAR, np.concatenate([PAD, x, PAD]))
+        self.big.decode_stream(s)
+        self.took.append(time.time() - began)
+        if len(self.took) == self.took.maxlen and min(self.took) > SLOW:
+            log.warning("the better ears are too slow here (%.1f s), so the small ones go on", min(self.took))
+            self.big = None
+        return " ".join(s.result.text.split()), words.sure(s.result.ys_log_probs)
 
     def called(self, x):
         """Is the word Arise in this short sound? It finds more than words() in a noisy room, but it also takes 'a price' for it."""
@@ -126,7 +167,7 @@ class Ears:
         self.floor, self.back, self.tried, self.gain, self.peak, self.since = .004, collections.deque(maxlen=int(1.5 * HEAR / WINDOW)), 0, 1.0, 0, time.time()
 
     def _clear(self):
-        self.now, self.on, self.ended, self.shown, self.text, self.named = [], False, 0, 0, "", False
+        self.now, self.on, self.ended, self.shown, self.text, self.named, self.sure = [], False, 0, 0, "", False, None
 
     def speaking(self, on, words_=""):
         """Called when he begins and ends to speak."""
@@ -217,17 +258,19 @@ class Ears:
         """One piece of 32 ms."""
         self.came = time.time()
         self._level(raw)
-        x = self._louder(raw.astype(np.float32) / 32768)
+        x = raw.astype(np.float32) / 32768
+        louder = self._louder(x)
         if self.talking or time.time() < self.quiet_until:
             self.old.clear()
             if self.on or self.now:
                 self._clear()
             return self._only_stop(raw.astype(float) / 32768)
-        if self.back:
+        if self.back:  # he has just ended. What was said since a moment before that is kept, without his own voice
+            self.old.extend(list(self.back)[-int(KEEP * HEAR / WINDOW):])
             self.back.clear()
             self.hearing.reset()
         plays = self.mode == "awake" and self._laptop_plays()
-        speech = self.hearing.speech(x)
+        speech = self.hearing.speech(louder)  # only to find the voice. A loud voice in a quiet room would lose its tops this way, so the words are read from the sound as it came
         if not self.on:
             self.old.append(x)
             if speech:
@@ -237,37 +280,50 @@ class Ears:
         self.now.append(x)
         n = len(self.now)
         if n * WINDOW > LONGEST * HEAR:
-            return self._end(self.hearing.words(np.concatenate(self.now)), plays)
+            self.text, self.sure = self.hearing.sentence(self._all()) if self.mode == "awake" else (self.hearing.words(self._all()), None)
+            return self._end(self.text, plays)
         if speech:
             self.ended = 0
             if self.mode == "awake" and (n - self.shown) * WINDOW > .5 * HEAR:
                 self.shown = n
-                so_far = self.hearing.words(np.concatenate(self.now))
+                so_far = self.hearing.words(self._all())
                 if so_far:
                     self.named = self.named or words.heard(so_far)[0]
                     self.tell("hearing", {"text": so_far, "sound": plays})
             return
         if not self.ended:  # the first moment of silence: read it now, and wait a little for more words
-            self.ended, self.text = n, self.hearing.words(np.concatenate(self.now))
+            self.ended = n
+            self.text, self.sure = self.hearing.sentence(self._all()) if self.mode == "awake" else (self.hearing.words(self._all()), None)
             if self.mode != "awake" or simple.command(words.heard(self.text)[1]):
                 return self._end(self.text, plays)
-        elif (n - self.ended) * WINDOW > PAUSE * HEAR:
+        elif (n - self.ended) * WINDOW > (THINKS if words.unfinished(self.text) else PAUSE) * HEAR:
             self._end(self.text, plays)
 
+    def _all(self):
+        """The whole sentence, as loud as his ears like it."""
+        x = np.concatenate(self.now)
+        return x * min(20.0, .5 / max(float(np.abs(x).max()), 1e-3))
+
     def _end(self, text, plays):
-        took, named, x = len(self.now) * WINDOW / HEAR, self.named, np.concatenate(self.now)
+        took, named, sure, x = len(self.now) * WINDOW / HEAR, self.named, self.sure, self._all()
         self._clear()
         self.old.clear()
         self.hearing.reset()
         self.tell("speech", False)
         if self.mode == "awake":
-            self.tell("heard", {"text": text, "named": named, "sound": plays, "seconds": round(took, 1)})
+            self.tell("heard", {"text": text, "named": named, "sound": plays, "seconds": round(took, 1), "sure": sure})
         else:
-            rest = words.wakes(text)
-            if rest is None and words.nearly(text) and self.hearing.called(x):
-                rest = ""
+            rest = self._woken(text, x)
+            if rest is None and len(x) < 4 * HEAR:  # a short word is easy to miss, so it is read once more with its tops cut, which brings out the soft "A"
+                x = np.clip(x * 4, -1, 1)
+                rest = self._woken(self.hearing.words(x), x)
             if rest is not None:
                 self.tell("woke", rest)
+
+    def _woken(self, text, x):
+        """The words after Arise, or None when it was not said."""
+        rest = words.wakes(text)
+        return "" if rest is None and words.nearly(text) and self.hearing.called(x) else rest
 
     def _only_stop(self, x):
         """While he speaks: listen for 'stop' over his own voice, but not when he says the word himself."""

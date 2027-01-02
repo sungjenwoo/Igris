@@ -60,6 +60,10 @@ def parts():
     began = time.time()
     h = ears.Hearing(fetch.folder())
     print(f"ok: his ears are ready after {time.time() - began:.1f} s")
+    began = time.time()
+    assert h.better(), "the better ears did not start"
+    h.names = "/".join(words.listen_for())
+    print(f"ok: his better ears are ready after {time.time() - began:.1f} s")
     folder = paths.sub("human")
     lines, right, total = human(folder), 0, 0
     for (n, text), x in lines.items():
@@ -69,10 +73,10 @@ def parts():
         x, began = np.concatenate([np.zeros(16000, "<i2"), x, np.zeros(16000, "<i2")]), time.time()
         for i in range(0, len(x) - 511, 512):
             e.take(x[i:i + 512])
-        got = [(k, d if k == "woke" else words.mend(words.heard(d["text"], d["named"])[1])) for k, d in got if k in ("woke", "heard")]
+        got = [(k, d if k == "woke" else words.mend(words.heard(d["text"], d["named"] and d["sure"] is None)[1])) for k, d in got if k in ("woke", "heard")]
         good = bool(got) and (got[0][0] == "woke" if "Arise" in text else words.simple.plain(got[0][1]) == words.simple.plain(words.heard(text)[1]))
         right, total = right + good, total + 1
-        print("ok " if good else "-- ", n, text, "->", got, f"({time.time() - began:.2f} s for {len(x) / 16000:.1f} s)")
+        print("ok " if good else "-- ", n, text, "->", got, f"({time.time() - began:.2f} s for {len(x) / 16000:.1f} s, the last sentence {h.took[-1] if h.took else 0:.2f} s)")
     assert right >= total * .8, f"only {right} of {total}"
     m = mouth.Mouth(fetch.folder() / fetch.LAST)
     os.environ.update(ELEVENLABS_API_KEY="sk_wrong", GEMINI_API_KEY="wrong")  # both companies must answer that the key is wrong, and not that they do not know the address
@@ -122,6 +126,7 @@ def echo():
 
     from igris.voice import ears, effect, mouth, sound, words
     h, m, news, rows = ears.Hearing(fetch.folder()), mouth.Mouth(fetch.folder() / fetch.LAST), [], []
+    assert h.better()
     parts_ = [effect.wear(x, mouth.RATE, v.speed) for x, v in m.speak(["My Monarch, you called, and I have risen.", "The house is quiet, every door is closed, and nobody walks in your yard tonight.", "I keep my watch until the morning comes."])]
     e = ears.Ears(h, lambda k, d: (news.append((time.time(), k, d)), print(f"   {time.time() - began:.2f} s: {k} {d}"))[0])
     e.mode, began, real = "awake", time.time(), e.echo.take
@@ -168,7 +173,7 @@ def echo():
             news.clear(); raw.clear()
             play(lines[n, text])
             time.sleep(.9)
-            got = [words.heard(d["text"], d["named"]) for _, k, d in news if k == "heard"]
+            got = [(words.heard(d["text"])[0] or d["named"], d["text"]) for _, k, d in news if k == "heard"]
             if not any(named for named, _ in got):
                 missed += 1
                 show(f"{n} {text}", np.concatenate(raw))

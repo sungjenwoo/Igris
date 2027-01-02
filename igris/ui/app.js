@@ -117,7 +117,7 @@ const hearHim = async (id, out) => {
 const voice = s => {
   const v = s.speech, e = $('voicesay');
   if (!v) return e.textContent = 'His voice part did not start. The reason is in igris.log.';
-  e.textContent = v.possible ? 'Not possible here: ' + v.possible + '.' : v.fetching !== null ? 'Fetching his voice: ' + Math.round(v.fetching * 100) + ' percent.' : !v.there ? 'His voice is not on this laptop yet. It is one download of about 220 MB.'
+  e.textContent = v.possible ? 'Not possible here: ' + v.possible + '.' : v.fetching !== null ? 'Fetching his voice: ' + Math.round(v.fetching * 100) + ' percent.' : !v.there ? 'His voice is not on this laptop yet. It is one download of about 700 MB.'
     : v.trouble ? v.trouble[0].toUpperCase() + v.trouble.slice(1) + '.' : !v.up ? 'He is getting ready.' : !v.listen ? 'The microphone is off.' : v.mic === 'ok' ? 'He hears you.' : v.mic ? 'He does not hear you: ' + v.mic + '.' : 'Looking for the microphone.';
   $('voiceget').hidden = !!v.possible || v.there || v.fetching !== null;
   $('talk').checked = v.talk; $('listen').checked = v.listen;

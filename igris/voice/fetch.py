@@ -1,8 +1,10 @@
-"""Brings the parts of his voice onto the laptop, once: two Python packages and four small models, about 220 MB.
+"""Brings the parts of his voice onto the laptop, once: two Python packages and five models, about 700 MB.
+A small laptop gets along without the biggest of them, his better ears: then it is about 220 MB.
 
 They go into Igris's own data folder, never into Python itself. Each file has its fingerprint here, so a changed or broken
 download is thrown away. A download that was cut off goes on where it stopped.
 """
+import ctypes
 import hashlib
 import logging
 import os
@@ -55,6 +57,8 @@ MODELS = [  # what it makes on the disk, what it is, file, fingerprint, bytes
      "a48d4017da0f77668b27bed63fe6e04dd64c6397e1fadad4f460efb0ef7c9012", 67220121),
 ]
 LAST = MODELS[-1][0]
+BETTER = "better-ears"  # NVIDIA Parakeet 0.6b v2: understands people from everywhere far better, also from India, but needs 1 GB of memory
+MODELS.append((BETTER, "his better ears", "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775", 482423982))
 
 
 class Stopped(Exception):
@@ -89,16 +93,25 @@ def possible():
     return ""
 
 
+def strong():
+    """Is this laptop big enough for the better ears?"""
+    if sys.platform != "win32":
+        return True
+    n = (ctypes.c_uint64 * 8)()  # a length and a percentage, then the memory in bytes
+    ctypes.cast(n, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(n)
+    return bool(ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(n))) and n[1] > 7.0e9 and (os.cpu_count() or 1) >= 4
+
+
 def missing(all_of_it=True):
     """[(where it goes, address, fingerprint, bytes)] of everything that is not there yet."""
     out = [(folder() / "python", *OWN)] if kind() == "own" and not (folder() / "python").exists() else []
     if not packages().exists():
         out += [(packages(), *row) for row in PYTHONS[kind().replace("own", "313")] + [BOTH]]
-    return out + [(folder() / name, FROM + file, sha, size) for name, _, file, sha, size in MODELS if not (folder() / name).exists() and (all_of_it or name != LAST)]
+    return out + [(folder() / name, FROM + file, sha, size) for name, _, file, sha, size in MODELS if not (folder() / name).exists() and (all_of_it or name not in (LAST, BETTER)) and (name != BETTER or strong())]
 
 
 def ready():
-    """Can he hear and speak with what is there? The voice without internet may still be missing."""
+    """Can he hear and speak with what is there? The voice without internet and the better ears may still be missing."""
     return not missing(False)
 
 
