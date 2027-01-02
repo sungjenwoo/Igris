@@ -73,6 +73,15 @@ def parts():
         print("ok " if good else "-- ", n, text, "->", got, f"({time.time() - began:.2f} s for {len(x) / 16000:.1f} s)")
     assert right >= total * .8, f"only {right} of {total}"
     m = mouth.Mouth(fetch.folder() / fetch.LAST)
+    os.environ.update(ELEVENLABS_API_KEY="sk_wrong", GEMINI_API_KEY="wrong")  # both companies must answer that the key is wrong, and not that they do not know the address
+    for v, want in ((m.voices[0], "the key is not accepted"), (m.voices[1], "the Gemini key is not accepted")):
+        try:
+            v.say("I am here.")
+            raise SystemExit(f"{v.id} took a wrong key")
+        except mouth.Silent as e:
+            print("ok " if str(e) == want else "not ok", v.id, "with a wrong key:", e)
+            assert str(e) == want
+    del os.environ["ELEVENLABS_API_KEY"], os.environ["GEMINI_API_KEY"]
     for text in ("I am awake, Monarch. Good evening.", "My Monarch, you called, and I have risen. It is 22:00, and your home is quiet."):
         began = time.time()
         sound = [(effect.wear(x, mouth.RATE, v.speed), v.id) for x, v in m.speak(words.pieces(words.spoken(text)))]
@@ -136,9 +145,10 @@ def talk():
             time.sleep(.1)
     if not call("state")["speech"]["there"]:  # he runs in another Python than the first step, and brings what that one needs
         print("he says:", call("set_up_voice", {})["text"])
-    until("he hears", lambda s: s["voice"] and s["speech"]["mic"] == "ok", 60)
+    until("he has the microphone", lambda s: bool(s["speech"]["mic"]), 90)  # an empty cable is more silent than any room, and he says so
     say("Arise!")
     until("Arise wakes him", lambda s: s["awake"])
+    until("he knows that he hears", lambda s: s["voice"] and s["speech"]["mic"] == "ok", 5)
     quiet()
     say("Igris, what time is it?")
     until("he understands a question", last("It is"))
