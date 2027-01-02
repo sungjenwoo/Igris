@@ -280,7 +280,7 @@ class Ears:
         self.now.append(x)
         n = len(self.now)
         if n * WINDOW > LONGEST * HEAR:
-            self.text, self.sure = self.hearing.sentence(self._all()) if self.mode == "awake" else (self.hearing.words(self._all()), None)
+            self.text, self.sure = self._read()
             return self._end(self.text, plays)
         if speech:
             self.ended = 0
@@ -293,7 +293,7 @@ class Ears:
             return
         if not self.ended:  # the first moment of silence: read it now, and wait a little for more words
             self.ended = n
-            self.text, self.sure = self.hearing.sentence(self._all()) if self.mode == "awake" else (self.hearing.words(self._all()), None)
+            self.text, self.sure = self._read()
             if self.mode != "awake" or simple.command(words.heard(self.text)[1]):
                 return self._end(self.text, plays)
         elif (n - self.ended) * WINDOW > (THINKS if words.unfinished(self.text) else PAUSE) * HEAR:
@@ -303,6 +303,23 @@ class Ears:
         """The whole sentence, as loud as his ears like it."""
         x = np.concatenate(self.now)
         return x * min(20.0, .5 / max(float(np.abs(x).max()), 1e-3))
+
+    def _read(self):
+        """(the words of the whole sentence, how sure)"""
+        x = self._all()
+        if self.mode != "awake":
+            return self.hearing.words(x), None
+        text, sure = self.hearing.sentence(x)
+        if sure is None or words.heard(text)[1]:
+            return text, sure
+        # No order in it. A rest of his own voice before a short word can make the better ears lose that word: 'Igris.' and not 'Igris, rest.'
+        small = self.hearing.words(x)
+        if not words.heard(small)[1]:
+            return text, sure
+        again, how = self.hearing.sentence(x[int(KEEP * HEAR):])
+        if words.heard(again)[1]:
+            return again, how
+        return small, None if simple.command(words.heard(small)[1]) else words.DOUBTFUL
 
     def _end(self, text, plays):
         took, named, sure, x = len(self.now) * WINDOW / HEAR, self.named, self.sure, self._all()

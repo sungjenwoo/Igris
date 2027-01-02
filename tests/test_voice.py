@@ -586,6 +586,17 @@ class Ears(unittest.TestCase):
             self.e.take(wave_.astype("<i2"))
         self.assertLess((np.abs(seen[0]) > .99 * np.abs(seen[0]).max()).mean(), .15)  # a cut wave stays at its top
 
+    def test_a_short_word_that_the_better_ears_lost_is_read_again(self):
+        self.e.mode, self.e.now = "awake", [np.ones(16000, np.float32) * .1]
+        for answers, small, want in (([("I agrees.", .8), ("Agrees, rest.", .9)], "Agrees, rest", ("Agrees, rest.", .9)),
+                                     ([("I agrees.", .8), ("Agrees.", .8)], "Agrees, rest", ("Agrees, rest", None)),
+                                     ([("Agrees.", .8), ("Agrees.", .8)], "Agrees, paint the moon", ("Agrees, paint the moon", words.DOUBTFUL)),
+                                     ([("Igris.", .9)], "Igris", ("Igris.", .9)),
+                                     ([("Open Chrome.", .9)], "Open Rome", ("Open Chrome.", .9))):
+            reads = list(answers)
+            self.e.hearing.sentence, self.e.hearing.words = lambda x: reads.pop(0), lambda x: small
+            self.assertEqual(self.e._read(), want)
+
     def test_words_said_right_after_he_spoke(self):
         self.e.mode = "awake"
         self.e.speaking(True, "Here it is.")
