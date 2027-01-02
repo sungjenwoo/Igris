@@ -238,11 +238,26 @@ def talk():
     quiet()
     call("say", {"text": "What can you do for me today"})
     time.sleep(3.5)
-    say("Stop!")
-    time.sleep(1.2)
+    assert call("state")["speech"]["speaking"], "he has to be speaking now"
+    for n in (0, 1):  # like a person, who says it once more
+        began = time.time()
+        say("Stop!", n)
+        while call("state")["speech"]["speaking"] and time.time() - began < 3:
+            time.sleep(.05)
+        if not (speaking := call("state")["speech"]["speaking"]):
+            break
+        print("   he did not hear the first stop" if not n else "   nor the second")
+    print(f"{'not ok' if speaking else 'ok'}: stop makes him quiet ({time.time() - began:.1f} s, said {n + 1} times)")
+    assert not speaking
+    time.sleep(.3)
     with lock:
-        x = np.concatenate(heard[-20:])
-    print("loudness after stop:", int(np.abs(x.astype(int)).max()))
+        heard.clear()
+    time.sleep(.7)
+    with lock:
+        x = np.concatenate(heard)
+    loud = int(np.abs(x.astype(int)).max())
+    print("loudness after stop:", loud)
+    assert loud < 300
     quiet()
     n = len(call("state")["talk"])
     say("Igris, clear our talk.")  # the person comes out of the laptop here, so his name is needed
