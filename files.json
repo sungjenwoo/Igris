@@ -54,9 +54,9 @@
  "tests/desktop.py": "21065533ba1a1c2ef4e29f7f8e2a8ae1170123d5b736e96f696564cb342165de",
  "tests/laptop.py": "a2d72f636b9807d956e565f4c1d0195dda0c1cc11938393ee6aceb0e14129354",
  "tests/live.py": "6313c00243f31f2ee80e99b336e4e02a25dbcfd5e9d375952081fd769df89126",
- "tests/test_agents.py": "09455c4fdd117248096106624a7b2bbba3f64f71025c287ad1e44b0b7cc34e48",
- "tests/test_igris.py": "abccbde22a387cd707ec48d8bd68bdddcb8ebe7fa7158875b5891007c1d50d79",
- "tests/test_team.py": "0789ea2e33226202dde16deee9be0b0f950b8cfffb87326c4b7029d3dde1a2fe",
+ "tests/test_agents.py": "846ad2b1daa33f73b75542e796be6159252a9a284d5521380729c5fa9df7cda4",
+ "tests/test_igris.py": "d294cb138dec37dabffd6b943151ab10dc037bcca18d91927b1517c38e7dce83",
+ "tests/test_team.py": "75fe383f36358cd2a4b3adf8cae4e6bf57052d1697e8482b44219b4a2846fed2",
  "tests/test_voice.py": "8f17fdda7a733d694e186018f6a76cb57bd503b82c1e44094ce0215c31cd15b4",
  "tests/together.py": "86202185693054f8dd98b0666045aeacfa1cd247e5f44556a7509d501291d564",
  "tests/voice.py": "b901907850f301e0d2521f73910fc050e98340835fac86afb041c22eaeee0175"

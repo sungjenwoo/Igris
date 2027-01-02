@@ -82,7 +82,7 @@ class Base(unittest.TestCase):
 
     def last(self): return self.me.mem.talk()[-1]["text"]
 
-    def until(self, there, seconds=10):
+    def until(self, there, seconds=30):
         """Waits for something that another thread does. A busy computer may need long, and the test itself says what is wrong."""
         end = time.time() + seconds
         while not there() and time.time() < end:

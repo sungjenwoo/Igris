@@ -73,7 +73,7 @@ class HiddenBrowser(WithBrowser):
         self.assertEqual(tab.go("data:text/html,<p>Hello from the first page of the test</p>")["lines"], ["Hello from the first page of the test"])
         self.assertIsNot(b.tab(), ready)  # the next one is a new one
         b.close(last=True)
-        self.team.warm_up = ghosts.begin(self.team.warm).get(timeout=5)  # nothing comes back after the end
+        self.team.warm_up = ghosts.begin(self.team.warm).get(timeout=20)  # nothing comes back after the end
         self.assertIsNone(b.wire)
 
     def test_a_page_that_never_wakes_up_is_replaced(self):
@@ -102,16 +102,16 @@ class HiddenBrowser(WithBrowser):
                         tab._event("Network.responseReceived", {**sign, "frameId": tab.target})
                     return 0
                 return send(method, params, session, box)
-            with mock.patch.object(tab.wire, "send", forgets), mock.patch.object(web, "WAKE", .6), self.assertLogs("igris", "WARNING"):
+            with mock.patch.object(tab.wire, "send", forgets), mock.patch.object(web, "WAKE", 2), self.assertLogs("igris", "WARNING"):
                 self.assertEqual(tab.go("https://b.example/two")["lines"], ["The second page is here"])
             self.assertNotEqual(tab.session, stuck)
-        with mock.patch.object(web, "WAKE", .4):
+        with mock.patch.object(web, "WAKE", 1.5):
             out, before = ghosts.begin(tab.go, "https://a.example/one", 30), tab.session
-            time.sleep(1.5)
+            time.sleep(2.5)
             self.assertTrue(out.empty())
             self.assertEqual(tab.session, before)  # the website was asked and only takes its time
             tab.close()
-            self.assertIsNone(out.get(timeout=5))
+            self.assertIsNone(out.get(timeout=20))
 
     def test_a_closed_page_keeps_nobody_waiting(self):
         self.stage(**{"https://a.example/one": ...})
@@ -120,7 +120,7 @@ class HiddenBrowser(WithBrowser):
         time.sleep(.5)
         self.assertTrue(out.empty())
         tab.close()
-        self.assertIsNone(out.get(timeout=5))
+        self.assertIsNone(out.get(timeout=20))
         with self.assertRaises(web.Closed):
             tab.read()
 

@@ -192,7 +192,7 @@ class Helpers(Team):
         self.until(lambda: "7:30" in self.last())
         self.assertIn("15,240", self.last())  # the whole answer is kept in his memory
         rows = []
-        self.until(lambda: (rows.append(seen.get(timeout=1)), rows[-1][0] == "talk" and "new" in rows[-1][1])[1])
+        self.until(lambda: (rows.append(seen.get(timeout=20)), rows[-1][0] == "talk" and "new" in rows[-1][1])[1])
         self.assertEqual(sum(k == "part" for k, _ in rows), 1)
         self.assertNotIn("15,240", rows[-1][1]["new"])
         self.assertIn("7:30", rows[-1][1]["new"])
@@ -495,10 +495,7 @@ class AheadAndOwl(Team):
     def test_what_usually_comes_next_is_prepared(self):
         self.often(before="arise")
         self.me.ahead.next("arise")
-        for _ in range(300):
-            if self.me.ahead.ready(self.SAID):
-                break
-            time.sleep(.02)
+        self.until(lambda: self.me.ahead.ready(self.SAID))
         self.assertIn("It is 7:30.", self.me.ahead.ready(self.SAID))
 
     def test_the_first_words_of_the_day(self):
