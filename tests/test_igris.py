@@ -18,7 +18,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY"):
+for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "ELEVENLABS_API_KEY"):
     os.environ.pop(k, None)
 
 from igris import bar, brain, core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402

@@ -1,0 +1,44 @@
+name: voice
+on:
+  workflow_dispatch:
+  push:
+    paths: ["igris/voice/**", "tests/voice.py", "tests/test_voice.py", ".github/workflows/voice.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Fetch the real voice and let it hear and speak
+        run: python tests/voice.py parts
+        timeout-minutes: 8
+      - name: The tests that need numpy
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = (Get-ChildItem "$env:LOCALAPPDATA\Igris\voice" -Directory -Filter "python*").FullName
+          python -m unittest tests.test_voice
+      - name: A sound cable, because this computer has no speaker and no microphone
+        uses: LABSN/sound-ci-helpers@v1
+      - name: Let apps use the microphone
+        shell: pwsh
+        run: |
+          foreach ($k in "HKLM:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged") {
+            New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name Value -Value Allow }
+      - name: Start him
+        shell: cmd
+        run: call Igris.bat --no-window
+      - name: Talk to him
+        run: python tests/voice.py talk .
+        timeout-minutes: 5
+      - name: His log
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\Igris\igris.log" -Tail 120 -ErrorAction SilentlyContinue

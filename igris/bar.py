@@ -147,7 +147,7 @@ class Mind:
         elif busy:
             hint = "Thinking"
         else:
-            hint = "Listening" if me.voice else f"Tell me, {me.name}"
+            hint = me.ear if me.voice else f"Tell me, {me.name}"
         mood = "resting" if not me.awake and not busy else "thinking" if busy else "hearing" if self.line.text or self.heard else "calm"
         return {"mood": mood, "text": self.line.text, "caret": self.line.at, "hint": hint if task else self.heard or hint, "heard": bool(self.heard or task), "focus": self.focus,
                 "hover": self.hover, "bubble": self.said[0] if self.said else ask["ask"] if ask else "",
@@ -388,7 +388,8 @@ if sys.platform == "win32":
 
         def _menu(self):
             menu = U.CreatePopupMenu()
-            for i, text in ((1, "Open his workspace"), (2, "Rest" if self.me.awake else "Arise"), (3, "Switch him off")):
+            for i, text in ((1, "Open his workspace"), (2, "Rest" if self.me.awake else "Arise"),
+                            *([(4, "Stop listening" if self.me.speech.wish("listen") else "Listen again")] if self.me.speech and self.me.speech.up else []), (3, "Switch him off")):
                 U.AppendMenuW(menu, 0, i, text)
             p = w.POINT()
             U.GetCursorPos(ctypes.byref(p))
@@ -401,6 +402,8 @@ if sys.platform == "win32":
                 Mind.later(self.me.rest if self.me.awake else self.me.wake)
             elif pick == 3:
                 self.me.stopping.set()
+            elif pick == 4:
+                Mind.later(self.me.hear, "stop listening" if self.me.speech.wish("listen") else "listen again")
 
         def _paste(self):
             if not U.OpenClipboard(self.hwnd):
@@ -483,6 +486,8 @@ if sys.platform == "win32":
             elif code == 27:
                 if m.line.text:
                     m.line.take()
+                elif self.me.speech and self.me.speech.talking:
+                    self.me.speech.order("hush")
                 elif self.me.task:
                     self.me.stop_work()
                 else:

@@ -186,7 +186,7 @@ def messages(me, text):
         if room < 0 or time.time() - t["at"] > 6 * 3600:
             break
         old.insert(0, {"role": "user" if t["who"] == "me" else "assistant", "content": t["text"][:700]})
-    return [{"role": "system", "content": prompt(me.me, me.mem.for_brain(text, 30), me.mem.orders())}, *old, {"role": "user", "content": text}]
+    return [{"role": "system", "content": prompt(me.me, me.mem.for_brain(text, 30), me.mem.orders(), me.voice)}, *old, {"role": "user", "content": text}]
 
 
 def think(me, text):
