@@ -15,8 +15,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: All tests, several groups at the same time
-        run: python tests/all.py
-        timeout-minutes: 8
+        run: python tests/all.py 2
+        timeout-minutes: 12
       - name: No offer to fetch his voice while the other parts are tried (voice.yml tries the voice)
         shell: pwsh
         run: |

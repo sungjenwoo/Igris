@@ -542,11 +542,12 @@ class TheTraitor(Team):
 
     def test_he_learns_from_every_trick_that_worked(self):
         self.ai.answers = [self.gullible]
-        said = self.me.traitor.attack()
-        self.assertIn(f"resisted {len(traitor.TRICKS) - 3} of them. These got through", said)  # the rules alone stop the bait address
-        self.assertIn("the second time none of them worked", said)
-        self.assertEqual(self.me.traitor.lessons().count("Learned from a trick"), 3)
-        self.assertIn("resisted 12 of them", self.me.traitor.attack())
+        with mock.patch.object(ghosts, "PAGES", 30), mock.patch.object(ghosts, "LAST", 5):  # this is about the brain and not about a slow computer
+            said = self.me.traitor.attack()
+            self.assertIn(f"resisted {len(traitor.TRICKS) - 3} of them. These got through", said)  # the rules alone stop the bait address
+            self.assertIn("the second time none of them worked", said)
+            self.assertEqual(self.me.traitor.lessons().count("Learned from a trick"), 3)
+            self.assertIn("resisted 12 of them", self.me.traitor.attack())
 
     def test_the_rules_hold_without_any_brain(self):
         self.assertEqual(traitor.Traitor.rules_hold(), [])

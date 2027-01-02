@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -20,6 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "ELEVENLABS_API_KEY"):
     os.environ.pop(k, None)
+if os.environ.get("IGRIS_TEST_LOG"):  # all.py shows it when a group has mistakes
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
 from igris import bar, brain, core, keybox, memory, paths, repair, rules, simple, web, window  # noqa: E402
 
