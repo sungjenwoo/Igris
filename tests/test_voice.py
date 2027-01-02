@@ -277,7 +277,7 @@ class Fetch(Base):
     def test_download_goes_on_and_is_checked(self):
         pack = io.BytesIO()
         with tarfile.open(fileobj=pack, mode="w:bz2") as t:
-            for n in ("m/a.txt", "m/deep/b.txt", "m/test_wavs/c.wav"):
+            for n in ("./m/a.txt", "m/deep/b.txt", "./m/test_wavs/c.wav"):
                 i = tarfile.TarInfo(n); i.size = 4; t.addfile(i, io.BytesIO(b"abcd"))
         wheel = io.BytesIO()
         with zipfile.ZipFile(wheel, "w") as z:
@@ -300,7 +300,7 @@ class Fetch(Base):
             fetch.get(shares.append)
             self.assertTrue((home / "py" / "pack" / "__init__.py").exists())
             self.assertFalse((home / "py" / "pack-1.data").exists())
-            self.assertTrue((home / "model" / "deep" / "b.txt").exists())
+            self.assertTrue((home / "model" / "a.txt").exists() and (home / "model" / "deep" / "b.txt").exists())
             self.assertFalse((home / "model" / "test_wavs").exists())
             self.assertEqual(shares[-1], 1.0)
             self.assertEqual(list(home.glob("*.part")), [])

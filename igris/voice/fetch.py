@@ -142,10 +142,11 @@ def _unpack(file, url, to):
             z.extractall(to, names)
     elif url.endswith(".tar.bz2"):
         with tarfile.open(file, "r:bz2") as t:
-            rows = [m for m in t.getmembers() if m.isfile() and "/test_wavs/" not in m.name]
-            _safe(m.name for m in rows)
-            for m in rows:
-                p = to / m.name.split("/", 1)[1]
+            for m in t:  # one after another, so that the whole pack is read only once
+                if not m.isfile() or "/test_wavs/" in m.name:
+                    continue
+                _safe([m.name])
+                p = to / m.name.removeprefix("./").split("/", 1)[1]  # without the name of the outer folder
                 p.parent.mkdir(parents=True, exist_ok=True)
                 with t.extractfile(m) as a, open(p, "wb") as b:
                     shutil.copyfileobj(a, b)

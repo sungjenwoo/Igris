@@ -43,7 +43,7 @@
  "igris/voice/box.py": "056d393bf2e5f97542c3c4f0e0915ed2315591295bf286e577f566d3187c1b84",
  "igris/voice/ears.py": "239003dbe861c29de0efec38da8f11a55126c2a88a5a80d90af5fb8f93dfb708",
  "igris/voice/effect.py": "fef4cc228527b09b8dc85906728181756afe093662e009dc16cbe3958349b828",
- "igris/voice/fetch.py": "b550118432a6035e95a4bde6ece968fe705663cdc3be785c35b1860d193ff629",
+ "igris/voice/fetch.py": "125ae6d836d818560aedd4171a5c608f6024507ff9638aa645511e5a2ca013d4",
  "igris/voice/mouth.py": "83fa591cba53954d304ba724b7c5323d8afa4fc96d91bae35bb03713de0fb2f8",
  "igris/voice/sound.py": "2a10594e9cd3cb61a877f5b13f0fad30dda137fd0e680e7ac79f6a9502b4d28b",
  "igris/voice/words.py": "99140dc7cbda76d774fcc464a66ae71e3950fead46135e024d3a5877caabfbb7",
@@ -55,9 +55,9 @@
  "tests/laptop.py": "a2d72f636b9807d956e565f4c1d0195dda0c1cc11938393ee6aceb0e14129354",
  "tests/live.py": "6313c00243f31f2ee80e99b336e4e02a25dbcfd5e9d375952081fd769df89126",
  "tests/test_agents.py": "6c61c72b20cd2a72a73c9a650cd8fc2a49cb461093546d6f4026885103c7d33a",
- "tests/test_igris.py": "e8f91c8db032bbb5d2d7893c88c151947bfab7dd6daf07af8bd2ca4170388351",
+ "tests/test_igris.py": "abccbde22a387cd707ec48d8bd68bdddcb8ebe7fa7158875b5891007c1d50d79",
  "tests/test_team.py": "dccdfab7fa12ddddeafdddef76a9159b0feffe8df9f8d9b0cd6a418b737ad7f9",
- "tests/test_voice.py": "f52c6983c536420d072f1c0d048d854fd70c2f937ced883e66be1de26cf817bf",
+ "tests/test_voice.py": "4f297527e21d8d5727bae78180127adf5ccad06823888ad7abf25665933f8316",
  "tests/together.py": "86202185693054f8dd98b0666045aeacfa1cd247e5f44556a7509d501291d564",
  "tests/voice.py": "c83d1a9d340d31bd041c9cff29896abe5c7a5c1b9371a4aa0284056667d1822a"
 }
