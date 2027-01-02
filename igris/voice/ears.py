@@ -80,33 +80,38 @@ class Hearing:
 
 
 class Echo:
-    """Takes his own voice out of the microphone, because he knows what he is saying. While he speaks it learns the way from the speaker to the microphone."""
-    PARTS, STEP = 16, .6  # 16 pieces of 32 ms: the sound may come half a second later
+    """Takes his own voice out of the microphone, because he knows what he is saying. While he speaks it learns the way from the
+    speaker to the microphone: a Kalman filter for each piece of that way (Enzner and Vary, 2006), so it learns fast and is not confused when somebody else speaks."""
+    PARTS, KEEP, TRUST = 16, .999 ** 2, .5  # 16 pieces of 32 ms: the sound may come half a second later
 
     def __init__(self):
         n = WINDOW + 1
-        self.way, self.past, self.old, self.power = np.zeros((self.PARTS, n), complex), np.zeros((self.PARTS, n), complex), np.zeros(WINDOW), np.ones(n) * 1e-3
-        self.best = 1.0  # how much of the sound is left when only he speaks
+        self.way, self.past, self.old = np.zeros((self.PARTS, n), complex), np.zeros((self.PARTS, n), complex), np.zeros(WINDOW)
+        self.unsure, self.rest = np.full((self.PARTS, n), .02), np.zeros(n)  # how wrong the way may still be; how loud everything else is
+        self.came, self.stays = 0.0, 0.0
+
+    def again(self):
+        """He begins to speak: the sound may take a little longer or shorter than the last time."""
+        self.unsure = np.maximum(self.unsure, .02)
 
     def take(self, mic, own):
         n = WINDOW
         self.past = np.roll(self.past, 1, 0)
         self.past[0] = np.fft.rfft(np.concatenate([self.old, own]))
         self.old = own
-        said = np.fft.irfft((self.way * self.past).sum(0))[n:]
-        left = mic - said
-        here, all_ = float((left ** 2).sum()), float((mic ** 2).sum())
-        if here > 3 * all_ + 1e-6:  # it learned something wrong
-            self.way *= .5
+        left = mic - np.fft.irfft((self.way * self.past).sum(0))[n:]
+        self.came, self.stays = .95 * self.came + float((mic ** 2).sum()), .95 * self.stays + float((left ** 2).sum())
+        if self.stays > 50 * self.came + 1e-2:  # it learned something wrong
+            self.__init__()
             return mic
-        self.power = .8 * self.power + .2 * (np.abs(self.past) ** 2).sum(0)
-        now = here / (all_ + 1e-9)
-        other = now > 4 * self.best  # somebody else speaks, so do not learn from it
-        self.best = min(self.best * 1.01, 1.0) if other else .9 * self.best + .1 * now
-        d = np.fft.irfft((self.STEP * (.1 if other else 1)) * np.conj(self.past) * np.fft.rfft(np.concatenate([np.zeros(n), left])) / (self.power + 1e-2), axis=1)
+        e, loud = np.fft.rfft(np.concatenate([np.zeros(n), left])), np.abs(self.past) ** 2
+        self.rest = .8 * self.rest + .2 * np.abs(e) ** 2 if self.rest.any() else np.abs(e) ** 2
+        step = self.unsure / (.5 * (self.unsure * loud).sum(0) + self.TRUST * self.rest + 1e-10)
+        self.unsure = self.KEEP * (1 - .5 * step * loud) * self.unsure + (1 - self.KEEP) * np.abs(self.way) ** 2
+        d = np.fft.irfft(step * self.past.conj() * e, axis=1)
         d[:, n:] = 0
         self.way += np.fft.rfft(d, axis=1)
-        return left
+        return left if self.stays < self.came else mic
 
 
 class Ears:
@@ -129,6 +134,7 @@ class Ears:
         if on and not self.talking:
             with self.sounds:
                 self.played = np.zeros(0)
+                self.echo.again()
         self.talking = on
         if not on:
             self.quiet_until = time.time() + .5  # the last sound is still in the room

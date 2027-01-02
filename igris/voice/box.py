@@ -63,6 +63,8 @@ class Box:
             except queue.Empty:
                 break
         self.speaker.stop()
+        if self.ears:
+            self.ears.stopped = time.time()  # his own word, cut in the middle, can sound like "stop"
 
     def _talker(self):
         import numpy as np
