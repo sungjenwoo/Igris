@@ -186,14 +186,14 @@ def talk():
         play(lines[n, text])
 
     def quiet():
-        """Until he has finished speaking: one second without sound in the cable."""
-        time.sleep(1)
-        end = time.time() + 40
-        while time.time() < end:
-            with lock:
-                x = np.concatenate(heard[-32:])
-            if np.abs(x.astype(int)).max() < 60:
-                return time.sleep(.6)
+        """Until he has said what he had to say."""
+        end = time.time() + 8
+        while time.time() < end and not call("state")["speech"]["speaking"]:
+            time.sleep(.1)
+        since, end = time.time(), time.time() + 40
+        while time.time() < end and time.time() - since < 1.5:
+            if call("state")["speech"]["speaking"]:
+                since = time.time()
             time.sleep(.1)
     if not call("state")["speech"]["there"]:  # he runs in another Python than the first step, and brings what that one needs
         print("he says:", call("set_up_voice", {})["text"])

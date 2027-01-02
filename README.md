@@ -20,7 +20,7 @@ Say **Arise**. He appears, greets you and listens. Then talk to him as you would
 | Say | What happens |
 | --- | --- |
 | `Arise` or `Arise, what time is it?` | He wakes and answers. |
-| `Stop` | He is silent at once. It also ends his work on the laptop. |
+| `Stop` | He is silent at once. It also ends his work on the laptop. While he speaks, this is the only word he hears. |
 | `Igris, ...` | For three minutes after the last words he needs no name. Later, and while music or a film plays on the laptop, say his name first. |
 | `Yes` and `No` | They answer his questions. |
 | `Rest` | He goes. After ten minutes of silence he goes by himself. |

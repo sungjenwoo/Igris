@@ -36,7 +36,7 @@ class Voice:
         self.mode()
 
     def state(self):
-        return {"possible": fetch.possible(), "there": fetch.ready(), "fetching": self.share, "up": self.up, "talk": self.wish("talk"), "listen": self.wish("listen"),
+        return {"possible": fetch.possible(), "there": fetch.ready(), "fetching": self.share, "up": self.up, "speaking": self.talking, "talk": self.wish("talk"), "listen": self.wish("listen"),
                 "mic": self.mic, "speaker": self.speaker, "trouble": self.trouble, "voices": self.voices, "last": self.last}
 
     def health(self):
